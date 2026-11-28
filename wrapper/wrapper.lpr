@@ -535,7 +535,7 @@ var
   LlamaStream: TInetSocket;
   Buffer: array[0..8191] of Byte;
   RequestHeader, ReceivedEndpoint, RequestBody, Line, FullContent: AnsiString;
-  BytesRead, ContentLength, i, TotalTimeoutWithTreshold: Integer;
+  BytesRead, ContentLength, i, TotalTimeoutWithThreshold: Integer;
   DataNode, ContentNode, streamNode, FinishReasonNode: TJSONData;
   LastObject, TempObj: TJSONObject;
   ChunkStartTime: TDateTime;
@@ -776,11 +776,11 @@ begin
         FullContent := '';
         LastObject := nil;
         CurrentChunkTimeout := 10.0; // Start with 10s for first chunk
-        TotalTimeoutWithTreshold := max(FProxyTimeout - LLM_TIMEOUT_THRESHOLD, MIN_LLM_TIMEOUT_FOR_THRESHOLD);
+        TotalTimeoutWithThreshold := max(FProxyTimeout - LLM_TIMEOUT_THRESHOLD, MIN_LLM_TIMEOUT_FOR_THRESHOLD);
         while not(Terminated) do
         begin
           // Check service timeout
-          if (Now - FStartTime) * 86400 >= TotalTimeoutWithTreshold then
+          if (Now - FStartTime) * 86400 >= TotalTimeoutWithThreshold then
           begin
             WriteLn('[WORKER] Timeout reached, sending partial response.');
             TimeoutWarning := True;
@@ -803,7 +803,7 @@ begin
           else
           begin
             // Global timeout for Embedding/TTS (single response, no streaming)
-            LlamaStream.IOTimeout := TotalTimeoutWithTreshold * 1000;
+            LlamaStream.IOTimeout := TotalTimeoutWithThreshold * 1000;
           end;
           // Handle embedding, TTS and non-streaming LLM responses
           if (ServiceType = EMBEDDING) or (ServiceType = TTS) or not(isStreaming) then
@@ -850,7 +850,7 @@ begin
               end;
               // Calculate next chunk timeout for LLM streaming only
               CurrentChunkTimeout := ElapsedSeconds * 2;
-              if CurrentChunkTimeout > TotalTimeoutWithTreshold then CurrentChunkTimeout := TotalTimeoutWithTreshold;
+              if CurrentChunkTimeout > TotalTimeoutWithThreshold then CurrentChunkTimeout := TotalTimeoutWithThreshold;
               if CurrentChunkTimeout < 3.0 then CurrentChunkTimeout := 3.0;
             end;
             Sleep(10);
@@ -1194,7 +1194,6 @@ begin
   begin
     if not(FProxyThread.FServerSocket.Socket = -1) then CloseSocket(FProxyThread.FServerSocket.Socket);
   end;
-  // Note: In a real-world scenario, you'd force-close the listening socket here
   FProxyThread.WaitFor;
   FreeAndNil(FProxyThread);
   WriteLn('[INFO] API Proxy stopped.');
@@ -1251,7 +1250,7 @@ end;
 
 { TServiceWrapper.IsPortFree: Check for IPv4 and optional IPv6 availability. Returns True if port can be bound OR if protocol is completely unsupported by OS, False otherwise. }
 function TServiceWrapper.IsPortFree(APort: Integer): Boolean;
-  { Helper: Try to bing port without blocking. }
+  { Helper: Try to bind port without blocking. }
   function TryBind(Family: SmallInt): Boolean;
   const
     IPPROTO_IPV6 = 41;
@@ -2495,7 +2494,7 @@ begin
     FPhpProcess.Parameters.Add('-b');
     FPhpProcess.Parameters.Add(FPhpHost + ':' + IntToStr(FPhpPort));
     FPhpProcess.Parameters.Add('-c');
-    FPhpProcess.Parameters.Add(PHPfullPath + PathDelim + 'php.ini');
+    FPhpProcess.Parameters.Add(PHPfullPath + 'php.ini');
     FPhpProcess.Parameters.Add('-d');
     FPhpProcess.Parameters.Add('sys_temp_dir=' + FAppDir + 'temp');
     FPhpProcess.Parameters.Add('-d');

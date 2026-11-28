@@ -20,7 +20,7 @@
       <AutoIncrementBuild Value="True"/>
       <MinorVersionNr Value="5"/>
       <RevisionNr Value="2"/>
-      <BuildNr Value="1"/>
+      <BuildNr Value="2"/>
       <StringTable Comments="Llama service wrapper" CompanyName="Robert Abraham" FileDescription="Llama service wrapper" InternalName="Service Wrapper" LegalCopyright="Robert Abraham" LegalTrademarks="Robert Abraham" OriginalFilename="wrapper.exe" ProductName="Service Wrapper" ProductVersion="0.5.2a"/>
     </VersionInfo>
     <BuildModes>

@@ -13,6 +13,9 @@ uses
 
 type
 
+  { TModelType: enumerated model types. }
+  TModelType = (CONVERSATIONAL, EMBEDDING, TTS_MAIN, TTS_VOICE);
+
   { TEngineComboBoxItem: item in the LLM engine combo box containing engine configuration from database. }
   TEngineComboBoxItem = class
     public
@@ -515,9 +518,9 @@ type
     { Converts a stream to its string representation. }
     function StreamToString(Stream: TStream): string;
     { Imports a new language model to the repository (helper). }
-    procedure ImportModel(const ModelType: String);
+    procedure ImportModel(const ModelType: TModelType);
     { Loads LLM model files from the model or embedding directory. }
-    procedure LoadLLMfiles(const LLMtype: string; const DefaultFile: string = '');
+    procedure LoadLLMfiles(const LLMtype: TModelType; const DefaultFile: string = '');
     { Loads the list of available devices for Llama.cpp engine. }
     procedure LoadLLMdevices(EngineItem: TEngineComboBoxItem);
     { Loads the list of available devices for TTS engine. }
@@ -722,13 +725,13 @@ end;
 //Add new TTS voice model
 procedure TSettingsForm.AddVoiceTTSmodelButtonClick(Sender: TObject);
 begin
-  ImportModel('TTS_VOICE');
+  ImportModel(TTS_VOICE);
 end;
 
 //Add new main TTS model
 procedure TSettingsForm.AddMainTTSmodelButtonClick(Sender: TObject);
 begin
-  ImportModel('TTS_MAIN');
+  ImportModel(TTS_MAIN);
 end;
 
 //Open Folder
@@ -838,9 +841,9 @@ begin
 end;
 
 //Load LLM files
-procedure TSettingsForm.LoadLLMfiles(const LLMtype: string; const DefaultFile: string = '');
+procedure TSettingsForm.LoadLLMfiles(const LLMtype: TModelType; const DefaultFile: string = '');
 var
-  LLMtypeFixed, DefaultFileFixed, ModelFile: string;
+  DefaultFileFixed, ModelFile: string;
   ModelDirectory: ansistring;
   ComboBox: TComboBox;
   CheckBox: TCheckBox;
@@ -854,16 +857,10 @@ var
 begin
   try
     //Validate parameters and variables
-    LLMtypeFixed := uppercase(trim(LLMtype));
-    if not(length(LLMtypeFixed) >= 1) then
-    begin
-      MessageDlg('Error', 'LLM type not specified!', mtError, [mbOK], 0);
-      Exit;
-    end;
     ModelDirectory := '';
     ComboBox := nil;
     CheckBox := nil;
-    if LLMtypeFixed = 'EMBEDDING' then
+    if LLMtype = EMBEDDING then
     begin
       ModelDirectory := embeddingModeldir;
       ComboBox := EmbeddingModelComboBox;
@@ -874,7 +871,7 @@ begin
         Exit;
       end;
     end
-    else if LLMtypeFixed = 'CONVERSATIONAL' then
+    else if LLMtype = CONVERSATIONAL then
     begin
       ModelDirectory := modeldir;
       ComboBox := ModelComboBox;
@@ -890,9 +887,9 @@ begin
       //Only if TTS engine is available
       if not(length(ttsModeldir) >= 1) then Exit;
       ModelDirectory := ttsModeldir;
-      if LLMtypeFixed = 'TTS_MAIN' then
+      if LLMtype = TTS_MAIN then
         ComboBox := MainTTSmodelComboBox
-      else if LLMtypeFixed = 'TTS_VOICE' then
+      else if LLMtype = TTS_VOICE then
         ComboBox := VoiceTTSmodelComboBox
       else
       begin
@@ -913,9 +910,9 @@ begin
             begin
               Root := TJSONObject(JsonData);
               ModelFilesArray := nil;
-              if LLMtypeFixed = 'TTS_MAIN' then
+              if LLMtype = TTS_MAIN then
                 ModelFilesArray := Root.Get('main_models', TJSONArray(nil))
-              else if LLMtypeFixed = 'TTS_VOICE' then
+              else if LLMtype = TTS_VOICE then
                 ModelFilesArray := Root.Get('voice_models', TJSONArray(nil));
               if Assigned(ModelFilesArray) then
               begin
@@ -930,9 +927,9 @@ begin
                       if Assigned(ttsModelItem) then continue;
                       ttsModelItem := TTTSmodel.Create;
                       try
-                        if LLMtypeFixed = 'TTS_MAIN' then
+                        if LLMtype = TTS_MAIN then
                           ttsModelItem.Name := 'model'
-                        else if LLMtypeFixed = 'TTS_VOICE' then
+                        else if LLMtype = TTS_VOICE then
                           ttsModelItem.Name := 'voice';
                         ttsModelItem.FileName := ModelFile;
                         defaultTTSmodelList.Add(ttsModelItem);
@@ -982,16 +979,16 @@ begin
           ModelFile := trim(SR.Name);
           if not(length(ModelFile) >= 1) then continue;
           if (Pos(' ', ModelFile) > 0) or (Pos(PathDelim, ModelFile) > 0) then continue;
-          if MatchStr(LLMtypeFixed, ['TTS_MAIN', 'TTS_VOICE']) then
+          if LLMtype in [TTS_MAIN, TTS_VOICE] then
           begin
             ttsModelItem := defaultTTSmodelList.FindByFileName(ModelFile);
             if Assigned(ttsModelItem) then
             begin
-              if LLMtypeFixed = 'TTS_MAIN' then
+              if LLMtype = TTS_MAIN then
               begin
                 if not(SameText(ttsModelItem.Name, 'model')) then continue;
               end
-              else if LLMtypeFixed = 'TTS_VOICE' then
+              else if LLMtype = TTS_VOICE then
               begin
                 if not(SameText(ttsModelItem.Name, 'voice')) then continue;
               end
@@ -1004,7 +1001,7 @@ begin
       end;
     end;
     //Apply results on available services
-    if LLMtypeFixed = 'EMBEDDING' then
+    if LLMtype = EMBEDDING then
     begin
       //Checkbox status applies to entire group boxes here not just the model combobox
       if ComboBox.Items.Count >= 1 then
@@ -1018,7 +1015,7 @@ begin
       if ComboBox.Items.Count <= 1 then ComboBox.Enabled := false;
       Exit;
     end;
-    if LLMtypeFixed = 'CONVERSATIONAL' then
+    if LLMtype = CONVERSATIONAL then
     begin
       //Checkbox here is in the same group box as the model combobox
       if ComboBox.Items.Count >= 1 then
@@ -1030,7 +1027,7 @@ begin
       if (ComboBox.Items.Count <= 1) or not(CheckBox.Checked) then ComboBox.Enabled := false;
       Exit;
     end;
-    if MatchStr(LLMtypeFixed, ['TTS_MAIN', 'TTS_VOICE']) then
+    if LLMtype in [TTS_MAIN, TTS_VOICE] then
     begin
       //Checkbox status applies to entire group boxes here not just the model combobox (and checkbox is in its own, separate group box)
       if ComboBox.Items.Count >= 1 then
@@ -1240,10 +1237,9 @@ begin
 end;
 
 //Import model file
-procedure TSettingsForm.ImportModel(const ModelType: String);
+procedure TSettingsForm.ImportModel(const ModelType: TModelType);
 var
   ModelDirectory, FileToImport, TargetFileName, TargetFilePath: AnsiString;
-  ModelTypeFixed: String;
   ttsModelItem: TTTSmodel;
   RootObj: TJSONObject;
   MainModelFilesArray: TJSONArray;
@@ -1253,17 +1249,11 @@ var
 begin
   try
     //Validate model type
-    ModelTypeFixed := UpperCase(Trim(ModelType));
-    if not(length(ModelTypeFixed) >= 1) then
-    begin
-      MessageDlg('Error', 'Model type not specified!', mtError, [mbOK], 0);
-      Exit;
-    end;
-    if ModelTypeFixed = 'EMBEDDING' then
+    if ModelType = EMBEDDING then
       ModelDirectory := embeddingModeldir
-    else if ModelTypeFixed = 'CONVERSATIONAL' then
+    else if ModelType = CONVERSATIONAL then
       ModelDirectory := modeldir
-    else if MatchStr(ModelTypeFixed, ['TTS_MAIN', 'TTS_VOICE']) then
+    else if ModelType in [TTS_MAIN, TTS_VOICE] then
     begin
       //Only if TTS engine is available
       if not(length(ttsModeldir) >= 1) then Exit;
@@ -1271,7 +1261,7 @@ begin
     end
     else
     begin
-      MessageDlg('Error', 'Invalid model type: ' + ModelTypeFixed, mtError, [mbOK], 0);
+      MessageDlg('Error', 'Invalid model type!', mtError, [mbOK], 0);
       Exit;
     end;
     //Validate model directory
@@ -1295,7 +1285,7 @@ begin
     end;
     if not(FileExists(FileToImport)) then
     begin
-      MessageDlg('Error', 'The model file doesn not exist: ' + FileToImport, mtError, [mbOK], 0);
+      MessageDlg('Error', 'The model file does not exist: ' + FileToImport, mtError, [mbOK], 0);
       chdir(appdir);
       Exit;
     end;
@@ -1331,16 +1321,16 @@ begin
     end;
     chdir(appdir);
     //Register new TTS model file
-    if MatchStr(ModelTypeFixed, ['TTS_MAIN', 'TTS_VOICE']) then
+    if ModelType in [TTS_MAIN, TTS_VOICE] then
     begin
       ttsModelItem := defaultTTSmodelList.FindByFileName(TargetFileName);
       if not(Assigned(ttsModelItem)) then
       begin
         ttsModelItem := TTTSmodel.Create;
         try
-          if ModelTypeFixed = 'TTS_MAIN' then
+          if ModelType = TTS_MAIN then
             ttsModelItem.Name := 'model'
-          else if ModelTypeFixed = 'TTS_VOICE' then
+          else if ModelType = TTS_VOICE then
             ttsModelItem.Name := 'voice';
           ttsModelItem.FileName := TargetFileName;
           defaultTTSmodelList.Add(ttsModelItem);
@@ -1350,10 +1340,10 @@ begin
         end;
       end;
       //Reload TTS model file list
-      if ModelTypeFixed = 'TTS_MAIN' then
-        LoadLLMfiles('TTS_MAIN', String(MainTTSmodelComboBox.Text))
-      else if ModelTypeFixed = 'TTS_VOICE' then
-        LoadLLMfiles('TTS_VOICE', String(VoiceTTSmodelComboBox.Text));
+      if ModelType = TTS_MAIN then
+        LoadLLMfiles(TTS_MAIN, String(MainTTSmodelComboBox.Text))
+      else if ModelType = TTS_VOICE then
+        LoadLLMfiles(TTS_VOICE, String(VoiceTTSmodelComboBox.Text));
       //Save TTS model registration file
       SaveRegisterFile := false;
       if length(ttsRegisterFile) >= 1 then
@@ -1405,7 +1395,7 @@ begin
       Exit;
     end;
     //Reload LLM/embedding model file list
-    LoadLLMfiles(ModelTypeFixed, String(TargetFileName));
+    LoadLLMfiles(ModelType, String(TargetFileName));
   except
     on x: Exception do
     begin
@@ -1657,13 +1647,13 @@ end;
 //Import embedding model file
 procedure TSettingsForm.AddEmbeddingModelButtonClick(Sender: TObject);
 begin
-  ImportModel('EMBEDDING');
+  ImportModel(EMBEDDING);
 end;
 
 //Import model file
 procedure TSettingsForm.AddModelButtonClick(Sender: TObject);
 begin
-  ImportModel('CONVERSATIONAL');
+  ImportModel(CONVERSATIONAL);
 end;
 
 //Load LLM/embedding device list
@@ -2884,7 +2874,7 @@ begin
     end;
     if not(FileExists(AvatarImagePath)) then
     begin
-      MessageDlg('Error', 'The image file doesn not exist: ' + AvatarImagePath, mtError, [mbOK], 0);
+      MessageDlg('Error', 'The image file does not exist: ' + AvatarImagePath, mtError, [mbOK], 0);
       chdir(appdir);
       Exit;
     end;
@@ -2946,7 +2936,7 @@ begin
     end;
     if not(FileExists(BackgroundImagePath)) then
     begin
-      MessageDlg('Error', 'The image file doesn not exist: ' + BackgroundImagePath, mtError, [mbOK], 0);
+      MessageDlg('Error', 'The image file does not exist: ' + BackgroundImagePath, mtError, [mbOK], 0);
       chdir(appdir);
       Exit;
     end;
@@ -4294,14 +4284,14 @@ begin
       end;
     end
     else
-      MessageDlg('Error', 'No LLM engine not found! Unable to run LLM server!', mtError, [mbOK], 0);
+      MessageDlg('Error', 'No LLM engine found! Unable to run LLM server!', mtError, [mbOK], 0);
     //Load models
-    LoadLLMfiles('CONVERSATIONAL');
-    LoadLLMfiles('EMBEDDING');
+    LoadLLMfiles(CONVERSATIONAL);
+    LoadLLMfiles(EMBEDDING);
     if length(ttsModeldir) >= 1 then
     begin
-      LoadLLMfiles('TTS_MAIN');
-      LoadLLMfiles('TTS_VOICE');
+      LoadLLMfiles(TTS_MAIN);
+      LoadLLMfiles(TTS_VOICE);
     end;
     //Load personalities
     PersonaMemoryMode.Items.AddObject('Delete old (default)', TMemoryModeComboBoxItem.Create);
@@ -4320,7 +4310,7 @@ begin
     PersonaResponseMode.ItemIndex := 0;
     //Final validation
     if (ModelComboBox.Items.Count < 1) and (EmbeddingModelComboBox.Items.Count < 1) then
-      MessageDlg('Error', 'No language or embedding model not found! Unable to run LLM server!', mtError, [mbOK], 0);
+      MessageDlg('Error', 'No language or embedding model found! Unable to run LLM server!', mtError, [mbOK], 0);
   except
     on x: Exception do
     begin

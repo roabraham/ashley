@@ -365,7 +365,7 @@ procedure HandleGlobalException(Sender: TObject; E: Exception);
 
 ### `Helper`
 
-Try to bing port without blocking.
+Try to bind port without blocking.
 
 ```pascal
 function TryBind(Family: SmallInt): Boolean;
