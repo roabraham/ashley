@@ -643,7 +643,7 @@ object SettingsForm: TSettingsForm
             )
             ColWidths = (
               250
-              475
+              471
             )
           end
           object AddButton: TButton
@@ -920,7 +920,7 @@ object SettingsForm: TSettingsForm
             )
             ColWidths = (
               250
-              471
+              467
             )
           end
           object AddTTSparameterButton: TButton
@@ -1383,8 +1383,8 @@ object SettingsForm: TSettingsForm
         Height = 436
         Top = 0
         Width = 778
-        HorzScrollBar.Increment = 48
-        HorzScrollBar.Page = 487
+        HorzScrollBar.Increment = 67
+        HorzScrollBar.Page = 679
         HorzScrollBar.Smooth = True
         HorzScrollBar.Tracking = True
         VertScrollBar.Increment = 43
@@ -2095,20 +2095,30 @@ object SettingsForm: TSettingsForm
               Height = 31
               Hint = 'Edit system prompt'
               Top = 8
-              Width = 231
+              Width = 215
               Caption = 'Edit system prompt'
               TabOrder = 0
               OnClick = EditSystemPromptButtonClick
             end
             object EditSummaryPromptButton: TButton
-              Left = 248
+              Left = 232
               Height = 31
               Hint = 'Edit summary prompt'
               Top = 8
-              Width = 231
+              Width = 215
               Caption = 'Edit summary prompt'
               TabOrder = 1
               OnClick = EditSummaryPromptButtonClick
+            end
+            object EditFallbackMessageButton: TButton
+              Left = 456
+              Height = 31
+              Hint = 'Edit fallback message'
+              Top = 8
+              Width = 215
+              Caption = 'Edit fallback message'
+              TabOrder = 2
+              OnClick = EditFallbackMessageButtonClick
             end
           end
         end

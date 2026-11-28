@@ -118,7 +118,7 @@ class ChatController extends AbstractController
                 if (is_array($history)) { $hasSessionConversation = true; }
             }
         }
-        $activePrompt = trim($persona['active_prompt']  ?? '');
+        $activePrompt = trim((string) ($persona['active_prompt']  ?? ''));
         if (!empty($activePrompt)) {
             $string_replacements = $this->getStringReplacements($persona);
             if (!empty($string_replacements)) {
@@ -358,7 +358,7 @@ class ChatController extends AbstractController
             ]);
         }
         // Guard: temp file must physically exist
-        $tmpFile = trim($fileInfo['tmp_name'] ?? '');
+        $tmpFile = trim((string) ($fileInfo['tmp_name'] ?? ''));
         if ($tmpFile == '') {
             return $this->json([
                 'error'   => 'TEMP_FILE_NOT_FOUND',
@@ -462,7 +462,7 @@ class ChatController extends AbstractController
                     }
                 }
             }
-            $active_prompt = trim($persona['active_prompt'] ?? '');
+            $active_prompt = trim((string) ($persona['active_prompt'] ?? ''));
             if (!empty($active_prompt)) {
                 $string_replacements = $this->getStringReplacements($persona);
                 if (!empty($string_replacements)) {
@@ -535,8 +535,8 @@ class ChatController extends AbstractController
      */
     protected function doSummarize(array $history, array $llmConfig, array $persona): array {
         $llmCtxSize = intval($llmConfig['llm_ctx_size'] ?? self::DEFAULT_LLM_CTX_SIZE);
-        $summaryPrompt = trim($persona['summary_prompt'] ?? '');
-        $activePrompt = trim($persona['active_prompt']  ?? '');
+        $summaryPrompt = trim((string) ($persona['summary_prompt'] ?? ''));
+        $activePrompt = trim((string) ($persona['active_prompt']  ?? ''));
         $summaryPromptText = 'Briefly summarize this conversation in 2-3 sentences, capturing the key topics and user requests. Be concise';
         $summaryPrefixText = 'Previous conversation summary';
         if (!empty($summaryPrompt)) {
@@ -705,7 +705,7 @@ class ChatController extends AbstractController
         if (!is_array($history)) { $history = []; }
         // Build LLM message payload
         $messages = [];
-        $active_prompt = trim($persona['active_prompt'] ?? '');
+        $active_prompt = trim((string) ($persona['active_prompt'] ?? ''));
         if (!empty($active_prompt)) {
             $string_replacements = $this->getStringReplacements($persona);
             if (!empty($string_replacements)) {
@@ -1000,11 +1000,36 @@ class ChatController extends AbstractController
      * @return JsonResponse Either "Do you mean one of these?..." with a bulleted suggestion list or "Can you, please, be more specific?" when no suggestions match
      */
     protected function buildAutocompleteFallbackReply(string $userMessage, array $llmConfig, array $persona): JsonResponse {
-        $fallbackMessage = "I'm sorry, I don't understand. Can you, please, be more specific?";
+        $fallbackMessageWithSuggestions = "I'm sorry, I don't understand. Do you mean one of these?";
+        $fallbackMessageNoSuggestions = "I'm sorry, I don't understand. Can you, please, be more specific?";
+        $fallbackMessageConfig = trim((string) ($persona['fallback_message'] ?? ''));
+        if (!empty($fallbackMessageConfig)) {
+            $configParts = explode(';', $fallbackMessageConfig);
+            foreach ($configParts as $part) {
+                $part = trim($part);
+                if ($part == '') { continue; }
+                $pair = explode('=', $part, 2);
+                if (count($pair) != 2) { continue; }
+                $key = strtoupper(trim($pair[0]));
+                $value = trim($pair[1]);
+                if ($value == '') { continue; }
+                switch($key) {
+                    case 'FALLBACK_WITH_SUGGESTIONS': $fallbackMessageWithSuggestions = $value; break;
+                    case 'FALLBACK_NO_SUGGESTIONS': $fallbackMessageNoSuggestions = $value; break;
+                }
+            }
+            $string_replacements = $this->getStringReplacements($persona);
+            if (!empty($string_replacements)) {
+                foreach($string_replacements as $variable => $replacement) {
+                    $fallbackMessageWithSuggestions = trim(str_replace($variable, $replacement, $fallbackMessageWithSuggestions));
+                    $fallbackMessageNoSuggestions = trim(str_replace($variable, $replacement, $fallbackMessageNoSuggestions));
+                }
+            }
+        }
         $normalizedMessage = trim(preg_replace('/\s+/u', ' ', $userMessage));
-        if ($normalizedMessage == '') { return $this->json(['reply' => $fallbackMessage]); }
+        if ($normalizedMessage == '') { return $this->json(['reply' => $fallbackMessageNoSuggestions]); }
         if (mb_strlen($normalizedMessage, 'UTF-8') > self::MAX_AUTOCOMPLETE_INPUT_LENGTH) {
-            return $this->json(['reply' => $fallbackMessage]);
+            return $this->json(['reply' => $fallbackMessageNoSuggestions]);
         }
         $suggestions = [];
         try {
@@ -1012,13 +1037,13 @@ class ChatController extends AbstractController
         } catch (\Throwable $e) {
             $suggestions = [];
         }
-        if (empty($suggestions)) { return $this->json(['reply' => $fallbackMessage]); }
+        if (empty($suggestions)) { return $this->json(['reply' => $fallbackMessageNoSuggestions]); }
         $suggestionList = '';
         foreach ($suggestions as $currentSuggestion) {
             $suggestionList .= (PHP_EOL . '{{PROMPT_SUGGESTION:' . $currentSuggestion . '}}');
         }
         return $this->json([
-            'reply' => "I'm sorry, I don't understand. Do you mean one of these?{$suggestionList}"
+            'reply' => "{$fallbackMessageWithSuggestions}{$suggestionList}"
         ]);
     }
 
@@ -1226,8 +1251,8 @@ class ChatController extends AbstractController
     protected function getStringReplacements(array $persona): array
     {
         return [
-            '{{PERSONA_FULL_NAME}}'     => trim($persona['chatbot_name'] ?? 'ChatBot'),
-            '{{PERSONA_DESCRIPTION}}'   => trim($persona['description'] ?? ''),
+            '{{PERSONA_FULL_NAME}}'     => trim((string) ($persona['chatbot_name'] ?? 'ChatBot')),
+            '{{PERSONA_DESCRIPTION}}'   => trim((string) ($persona['description'] ?? '')),
             '{{CURRENT_DATE}}'          => date('Y-m-d'),
             '{{CURRENT_TIME}}'          => date('H:i'),
             '{{CURRENT_TIMESTAMP}}'     => date('Y-m-d H:i:s'),

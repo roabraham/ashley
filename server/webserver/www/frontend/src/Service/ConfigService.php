@@ -61,10 +61,10 @@ class ConfigService {
         $serverRoot = realpath(dirname(__DIR__, 5));
         if (!$serverRoot) { throw new \RuntimeException('Could not reliably determine the server root directory!'); }
         $this->wrapperJsonPath = "{$serverRoot}/config/wrapper.json";
-        $wrapperJsonPathFixed = trim($wrapperJsonPath ?? '');
+        $wrapperJsonPathFixed = trim((string) ($wrapperJsonPath ?? ''));
         if ($wrapperJsonPathFixed) { $this->wrapperJsonPath = $wrapperJsonPathFixed; }
         $this->personalityJsonPath = "{$serverRoot}/config/personality.json";
-        $personalityJsonPathFixed = trim($personalityJsonPath ?? '');
+        $personalityJsonPathFixed = trim((string) ($personalityJsonPath ?? ''));
         if ($personalityJsonPathFixed) { $this->personalityJsonPath = $personalityJsonPathFixed; }
         $this->databaseConnection = $databaseConnection;
     }
@@ -174,17 +174,17 @@ class ConfigService {
             $queryBuilder->setMaxResults(1);
             $row = $queryBuilder->executeQuery()->fetchAssociative();
             if ($row) {
-                $engineId = intval(trim($row['id'] ?? ''));
+                $engineId = intval(trim((string) ($row['id'] ?? '')));
                 $config['engine_id'] = $engineId;
-                $llmEp = trim($row['endpoint'] ?? '');
+                $llmEp = trim((string) ($row['endpoint'] ?? ''));
                 if (!empty($llmEp)) { $config['llm_endpoint'] = '/' . trim(ltrim($llmEp, '/')); }
-                $embEp = trim($row['embedding_endpoint'] ?? '');
+                $embEp = trim((string) ($row['embedding_endpoint'] ?? ''));
                 if (!empty($embEp)) { $config['embedding_endpoint'] = '/' . trim(ltrim($embEp, '/')); }
-                $ttsEp = trim($row['tts_endpoint'] ?? '');
+                $ttsEp = trim((string) ($row['tts_endpoint'] ?? ''));
                 if (!empty($ttsEp)) { $config['tts_endpoint'] = '/' . trim(ltrim($ttsEp, '/')); }
-                $proxyPortRaw = intval(trim($row['proxy_port'] ?? ''));
+                $proxyPortRaw = intval(trim((string) ($row['proxy_port'] ?? '')));
                 if ($proxyPortRaw > 0) { $config['proxy_port'] = $proxyPortRaw; }
-                $proxyTimeoutRaw = intval(trim($row['proxy_timeout'] ?? ''));
+                $proxyTimeoutRaw = intval(trim((string) ($row['proxy_timeout'] ?? '')));
                 if ($proxyTimeoutRaw > 0) { $config['request_timeout'] = $proxyTimeoutRaw; }
             }
             $queryBuilder = null;
@@ -200,7 +200,7 @@ class ConfigService {
                     ->setMaxResults(1);
                 $row = $queryBuilder->executeQuery()->fetchAssociative();
                 if ($row) {
-                    $ttsEp = trim($row['tts_endpoint'] ?? '');
+                    $ttsEp = trim((string) ($row['tts_endpoint'] ?? ''));
                     if (!empty($ttsEp)) { $config['tts_endpoint'] = '/' . trim(ltrim($ttsEp, '/')); }
                 }
             }
@@ -227,9 +227,9 @@ class ConfigService {
                         foreach ($dataRows as $r) {
                             $configId = intval(trim($r['config_id'] ?? -1));
                             $ttsUsesGpu = (intval(trim($r['tts_uses_gpu'] ?? -1)) != 0);
-                            $name = strtolower(trim($r['name'] ?? ''));
-                            $value = trim($r['value'] ?? '');
-                            $typeName = strtoupper(trim($r['type_name'] ?? ''));
+                            $name = strtolower(trim((string) ($r['name'] ?? '')));
+                            $value = trim((string) ($r['value'] ?? ''));
+                            $typeName = strtoupper(trim((string) ($r['type_name'] ?? '')));
                             //Load default TTS configuration with fallback logic
                             if ($typeName == 'TTS') {
                                 // Fallback needed: only CPU-TTS rows count. Otherwise only the selected engine's own TTS rows count.
@@ -448,7 +448,7 @@ class ConfigService {
                 ->executeQuery();
             $locRow = $stmt->fetchAssociative();
             if ($locRow) {
-                $location = trim($locRow['value'] ?? '');
+                $location = trim((string) ($locRow['value'] ?? ''));
                 if ($location) { $config['proxy_location'] = $location; }
             }
         } catch (\Throwable $e) {
@@ -480,6 +480,7 @@ class ConfigService {
             'chatbot_name'                  => 'ChatBot',
             'description'                   => null,
             'initial_message'               => null,
+            'fallback_message'              => null,
             'avatar_img'                    => null,
             'background_img'                => null,
             'default_theme'                 => 'LIGHT',
@@ -499,7 +500,7 @@ class ConfigService {
             try {
                 $jsonData = json_decode(file_get_contents($personalityJsonPath), true);
                 if ($jsonData && is_array($jsonData)) {
-                    $personalityName = trim($jsonData['personality'] ?? '');
+                    $personalityName = trim((string) ($jsonData['personality'] ?? ''));
                 }
             } catch (\Throwable $e) {
                 // Fails silently
@@ -522,27 +523,28 @@ class ConfigService {
             }
             $data = $queryBuilder->executeQuery()->fetchAssociative();
             if ($data) {
-                if (empty($personalityName)) { $personalityName = trim($data['name'] ?? ''); }
-                $persona['personality_id'] = intval(trim($data['id'] ?? 0));
-                $full_name = trim($data['full_name'] ?? '');
+                if (empty($personalityName)) { $personalityName = trim((string) ($data['name'] ?? '')); }
+                $persona['personality_id'] = intval(trim((string) ($data['id'] ?? '0')));
+                $full_name = trim((string) ($data['full_name'] ?? ''));
                 if ($full_name) { $persona['chatbot_name'] = $full_name; }
-                $persona['description'] = trim($data['description'] ?? '');
-                $persona['initial_message'] = trim($data['initial_message'] ?? '');
-                $persona['active_prompt'] = trim($data['system_prompt'] ?? '');
-                $persona['summary_prompt'] = trim($data['summary_prompt'] ?? '');
-                $default_theme = strtoupper(trim($data['default_theme'] ?? ''));
+                $persona['description'] = trim((string) ($data['description'] ?? ''));
+                $persona['initial_message'] = trim((string) ($data['initial_message'] ?? ''));
+                $persona['fallback_message'] = trim((string) ($data['fallback_message'] ?? ''));
+                $persona['active_prompt'] = trim((string) ($data['system_prompt'] ?? ''));
+                $persona['summary_prompt'] = trim((string) ($data['summary_prompt'] ?? ''));
+                $default_theme = strtoupper(trim((string) ($data['default_theme'] ?? '')));
                 if ($default_theme) { $persona['default_theme'] = $default_theme; }
-                $persona['css_override'] = trim($data['css_override'] ?? '');
-                $similarity_threshold = intval(trim($data['behavior_similarity_threshold'] ?? 0));
+                $persona['css_override'] = trim((string) ($data['css_override'] ?? ''));
+                $similarity_threshold = intval(trim((string) ($data['behavior_similarity_threshold'] ?? '0')));
                 if ($similarity_threshold >= 1) { $persona['behavior_similarity_threshold']  = $similarity_threshold; }
                 // Format base-64 images stored in the DB when needed
                 if ($needImages) {
                     foreach (['avatar' => 'avatar_img', 'background_image' => 'background_img'] as $dbField => $cfgKey) {
-                        $imgRaw = trim($data[$dbField] ?? '');
+                        $imgRaw = trim((string) ($data[$dbField] ?? ''));
                         if (empty($imgRaw)) { continue; }
                         $imgJson = json_decode($imgRaw, true);
                         if (!isset($imgJson['content'])) { continue; }
-                        $persona[$cfgKey] = $this->formatBase64Image($imgJson['content'], $imgJson['filename'] ?? '');
+                        $persona[$cfgKey] = $this->formatBase64Image($imgJson['content'], (string) ($imgJson['filename'] ?? ''));
                     }
                 }
             }
@@ -552,19 +554,21 @@ class ConfigService {
         $persona['personality_name'] = $personalityName;
         // personality.json - apply field overrides (highest priority)
         if ($jsonData && is_array($jsonData)) {
-            $full_name = trim($jsonData['full_name'] ?? '');
+            $full_name = trim((string) ($jsonData['full_name'] ?? ''));
             if ($full_name) { $persona['chatbot_name'] = $full_name; }
-            $description = trim($jsonData['description'] ?? '');
+            $description = trim((string) ($jsonData['description'] ?? ''));
             if ($description) { $persona['description'] = $description; }
-            $initial_message = trim($jsonData['initial_message'] ?? '');
+            $initial_message = trim((string) ($jsonData['initial_message'] ?? ''));
             if ($initial_message) { $persona['initial_message'] = $initial_message; }
-            $system_prompt = trim($jsonData['system_prompt'] ?? '');
+            $fallback_message = trim((string) ($jsonData['fallback_message'] ?? ''));
+            if ($fallback_message) { $persona['fallback_message'] = $fallback_message; }
+            $system_prompt = trim((string) ($jsonData['system_prompt'] ?? ''));
             if ($system_prompt) { $persona['active_prompt'] = $system_prompt; }
-            $default_theme = strtoupper(trim($jsonData['default_theme'] ?? ''));
+            $default_theme = strtoupper(trim((string) ($jsonData['default_theme'] ?? '')));
             if ($default_theme) { $persona['default_theme'] = $default_theme; }
-            $css_override = trim($jsonData['css_override'] ?? '');
+            $css_override = trim((string) ($jsonData['css_override'] ?? ''));
             if ($css_override) { $persona['css_override'] = $css_override; }
-            $summary_prompt = trim($jsonData['summary_prompt'] ?? '');
+            $summary_prompt = trim((string) ($jsonData['summary_prompt'] ?? ''));
             if ($summary_prompt) { $persona['summary_prompt'] = $summary_prompt; }
             if (isset($jsonData['memory_mode'])) {
                 $mm = intval($jsonData['memory_mode']);
@@ -582,7 +586,7 @@ class ConfigService {
                     if (!isset($jsonData[$jsonField])) { continue; }
                     if (!is_array($jsonData[$jsonField])) { continue; }
                     if (!isset($jsonData[$jsonField]['content'])) { continue; }
-                    $persona[$cfgKey] = $this->formatBase64Image($jsonData[$jsonField]['content'], $jsonData[$jsonField]['filename'] ?? '');
+                    $persona[$cfgKey] = $this->formatBase64Image($jsonData[$jsonField]['content'], (string) ($jsonData[$jsonField]['filename'] ?? ''));
                 }
             }
         }
@@ -612,14 +616,14 @@ class ConfigService {
      * @return string Complete `data:<mime>;base64,<data>` URI
      */
     protected function formatBase64Image(string $base64Content, string $filename): string {
-        $content = trim($base64Content ?? '');
+        $content = trim((string) ($base64Content ?? ''));
         // Strip any existing prefix if it got stuck in the raw data
         if (str_starts_with($content, 'data:image')) {
             $content = trim(preg_replace('/^data:image\/(.+);base64,/', '', $content));
         }
         $content = trim(preg_replace('/[^A-Za-z0-9+\/=]/', '', $content));
         $mime = 'image/jpeg';
-        $ext = strtolower(pathinfo(trim($filename ?? ''), PATHINFO_EXTENSION));
+        $ext = strtolower(pathinfo(trim((string) ($filename ?? '')), PATHINFO_EXTENSION));
         switch ($ext) {
             case 'png': $mime = 'image/png'; break;
             case 'gif': $mime = 'image/gif'; break;

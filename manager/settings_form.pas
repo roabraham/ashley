@@ -89,6 +89,8 @@ type
       SummaryPrompt: AnsiString;
       { Initial message sent when persona is loaded. }
       InitialMessage: AnsiString;
+      { Fallback message sent when no relevant response generated. }
+      FallbackMessage: AnsiString;
       { Threshold for behavior similarity matching. }
       BehaviorSimilarityThreshold: integer;
       { Base64-encoded avatar image data. }
@@ -130,6 +132,8 @@ type
     AddVoiceTTSmodelButton: TButton;
     { Button to add a new TTS parameter row. }
     AddTTSparameterButton: TButton;
+    { Button to edit the fallback message of the persona. }
+    EditFallbackMessageButton: TButton;
     { Button to edit the system prompt of the persona. }
     EditSystemPromptButton: TButton;
     { Button to edit the summary prompt of the persona. }
@@ -390,6 +394,8 @@ type
     procedure AddMainTTSmodelButtonClick(Sender: TObject);
     { Handles add TTS parameter button click. }
     procedure AddTTSparameterButtonClick(Sender: TObject);
+    { Handles edit fallback message button click. }
+    procedure EditFallbackMessageButtonClick(Sender: TObject);
     { Handles edit summary prompt button click. }
     procedure EditSummaryPromptButtonClick(Sender: TObject);
     { Handles edit system prompt button click. }
@@ -471,6 +477,8 @@ type
     PersonaSystemPrompt: TStringList;
     { Container for the summary prompt of the selected persona. }
     PersonaSummaryPrompt: TStringList;
+    { Container for the fallback message of the selected persona. }
+    PersonaFallbackMessage: TStringList;
     { Image format for avatar (png, jpg, etc.). }
     AvatarImageFormat: string;
     { Image format for background (png, jpg, etc.). }
@@ -1563,6 +1571,12 @@ begin
   AddParameter(TTSparameterListEditor);
 end;
 
+//Edit fallback message
+procedure TSettingsForm.EditFallbackMessageButtonClick(Sender: TObject);
+begin
+  EditSystemMessage(PersonaFallbackMessage, 'Edit Fallback Message');
+end;
+
 //Edit summary prompt
 procedure TSettingsForm.EditSummaryPromptButtonClick(Sender: TObject);
 begin
@@ -2103,6 +2117,7 @@ begin
     TTStitleList.Clear;
     PersonaSystemPrompt.Clear;
     PersonaSummaryPrompt.Clear;
+    PersonaFallbackMessage.Clear;
     modelFromDB := '';
     embeddingModelFromDB := '';
     ttsMainModelFromDB := '';
@@ -2357,6 +2372,7 @@ begin
           personaItem.SystemPrompt := trim(PersonaQuery.FieldByName('system_prompt').AsString);
           personaItem.SummaryPrompt := trim(PersonaQuery.FieldByName('summary_prompt').AsString);
           personaItem.InitialMessage := trim(PersonaQuery.FieldByName('initial_message').AsString);
+          personaItem.FallbackMessage := trim(PersonaQuery.FieldByName('fallback_message').AsString);
           personaItem.BehaviorSimilarityThreshold := PersonaQuery.FieldByName('behavior_similarity_threshold').AsInteger;
           personaItem.Avatar := trim(PersonaQuery.FieldByName('avatar').AsString);
           personaItem.BackgroundImage := trim(PersonaQuery.FieldByName('background_image').AsString);
@@ -2464,6 +2480,8 @@ begin
       if length(paramValue) >= 1 then PersonaDescription.Text := paramValue;
       paramValue := trim(RootObj.Get('initial_message', ''));
       if length(paramValue) >= 1 then PersonaInitialMessage.Text := paramValue;
+      paramValue := trim(RootObj.Get('fallback_message', ''));
+      if length(paramValue) >= 1 then PersonaFallbackMessage.Text := paramValue;
       paramValue := trim(RootObj.Get('system_prompt', ''));
       if length(paramValue) >= 1 then PersonaSystemPrompt.Text := paramValue;
       paramValue := trim(RootObj.Get('summary_prompt', ''));
@@ -3078,6 +3096,7 @@ begin
     PersonaFullName.Text := personaItem.FullName;
     PersonaDescription.Text := personaItem.Description;
     PersonaInitialMessage.Text := personaItem.InitialMessage;
+    PersonaFallbackMessage.Text := personaItem.FallbackMessage;
     PersonaSystemPrompt.Text := personaItem.SystemPrompt;
     PersonaSummaryPrompt.Text := personaItem.SummaryPrompt;
     if length(personaItem.defaultTheme) >= 1 then
@@ -3980,6 +3999,7 @@ begin
         summaryPrompt := trim(PersonaSummaryPrompt.Text);
         if length(summaryPrompt) >= 1 then PersonaObj.Add('summary_prompt', summaryPrompt);
         PersonaObj.Add('initial_message', trim(PersonaInitialMessage.Text));
+        PersonaObj.Add('fallback_message', trim(PersonaFallbackMessage.Text));
         PersonaObj.Add('behavior_similarity_threshold', PersonaBehaviorSimilarityThreshold.Value);
         if PersonaMemoryMode.ItemIndex >= 0 then
         begin
@@ -4123,6 +4143,7 @@ begin
     TTStitleList := nil;
     PersonaSystemPrompt := nil;
     PersonaSummaryPrompt := nil;
+    PersonaFallbackMessage := nil;
     defaultTTSmodelList := nil;
     TitleList := TStringList.Create;
     TitleList.Sorted := true;
@@ -4135,6 +4156,7 @@ begin
     TTStitleList.Duplicates := dupIgnore;
     PersonaSystemPrompt := TStringList.Create;
     PersonaSummaryPrompt := TStringList.Create;
+    PersonaFallbackMessage := TStringList.Create;
     defaultTTSmodelList :=  TTTSmodelList.Create;
     //Directories and files
     {$IFDEF MSWINDOWS}
@@ -4320,6 +4342,7 @@ begin
       if Assigned(TTStitleList) then FreeAndNil(TTStitleList);
       if Assigned(PersonaSystemPrompt) then FreeAndNil(PersonaSystemPrompt);
       if Assigned(PersonaSummaryPrompt) then FreeAndNil(PersonaSummaryPrompt);
+      if Assigned(PersonaFallbackMessage) then FreeAndNil(PersonaFallbackMessage);
       if Assigned(defaultTTSmodelList) then FreeAndNil(defaultTTSmodelList);
       Abort;
     end;
@@ -4378,6 +4401,7 @@ begin
     if Assigned(TTStitleList) then FreeAndNil(TTStitleList);
     if Assigned(PersonaSystemPrompt) then FreeAndNil(PersonaSystemPrompt);
     if Assigned(PersonaSummaryPrompt) then FreeAndNil(PersonaSummaryPrompt);
+    if Assigned(PersonaFallbackMessage) then FreeAndNil(PersonaFallbackMessage);
     if Assigned(defaultTTSmodelList) then FreeAndNil(defaultTTSmodelList);
     ClearEngineComboBox;
     ClearLLMdeviceComboBox;

@@ -52,10 +52,10 @@ class DatabaseConnection
         $serverRoot = realpath(dirname(__DIR__, 5));
         if (!$serverRoot) { throw new \RuntimeException('Could not reliably determine the server root directory!'); }
         $this->wrapperDbPath = "{$serverRoot}/database/wrapper.db";
-        $wrapperDbPathFixed = trim($wrapperDbPath ?? '');
+        $wrapperDbPathFixed = trim((string) ($wrapperDbPath ?? ''));
         if ($wrapperDbPathFixed) { $this->wrapperDbPath = $wrapperDbPathFixed; }
         $this->personalityDbPath = "{$serverRoot}/database/personality.db";
-        $personalityDbPathFixed = trim($personalityDbPath ?? '');
+        $personalityDbPathFixed = trim((string) ($personalityDbPath ?? ''));
         if ($personalityDbPathFixed) { $this->personalityDbPath = $personalityDbPathFixed; }
     }
 

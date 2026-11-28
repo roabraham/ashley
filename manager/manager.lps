@@ -32,6 +32,8 @@
         <ResourceBaseClass Value="Form"/>
         <IsVisibleTab Value="True"/>
         <EditorIndex Value="1"/>
+        <TopLine Value="3982"/>
+        <CursorPos X="92" Y="4000"/>
         <UsageCount Value="200"/>
         <Loaded Value="True"/>
         <LoadedDesigner Value="True"/>
@@ -140,118 +142,118 @@
         <UsageCount Value="10"/>
       </Unit>
     </Units>
-    <JumpHistory HistoryIndex="29">
+    <JumpHistory HistoryIndex="28">
       <Position>
         <Filename Value="settings_form.pas"/>
-        <Caret Line="1547" Column="42" TopLine="1527"/>
+        <Caret Line="2475" Column="59" TopLine="2456"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
-        <Caret Line="1580" Column="5" TopLine="1559"/>
+        <Caret Line="3087" Column="25" TopLine="3068"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
-        <Caret Line="1587" Column="38" TopLine="1567"/>
+        <Caret Line="3985" Column="51" TopLine="3966"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
+        <Caret Line="4130" Column="25" TopLine="4111"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
-        <Caret Line="523" Column="27" TopLine="505"/>
+        <Caret Line="4143" Column="25" TopLine="4124"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
-        <Caret Line="844" Column="37" TopLine="824"/>
+        <Caret Line="4329" Column="77" TopLine="4310"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
-        <Caret Line="1344" Column="21" TopLine="1325"/>
-      </Position>
-      <Position>
-        <Filename Value="settings_form.pas"/>
-      </Position>
-      <Position>
-        <Filename Value="settings_form.pas"/>
-        <Caret Line="523" Column="27" TopLine="505"/>
-      </Position>
-      <Position>
-        <Filename Value="settings_form.pas"/>
-        <Caret Line="889" Column="59" TopLine="875"/>
+        <Caret Line="4388" Column="75" TopLine="4368"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
-        <Caret Line="1280" Column="63" TopLine="1269"/>
+        <Caret Line="91" Column="34" TopLine="76"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
-        <Caret Line="4283" Column="45" TopLine="4268"/>
+        <Caret Line="91" Column="21" TopLine="71"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
-        <Caret Line="2877" Column="100" TopLine="2866"/>
+        <Caret Line="12" Column="66"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
-        <Caret Line="2773" Column="54" TopLine="2760"/>
-      </Position>
-      <Position>
-        <Filename Value="settings_form.pas"/>
-        <Caret Line="17" Column="13"/>
+        <Caret Line="481" Column="41" TopLine="465"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
-        <Caret Line="18"/>
-      </Position>
-      <Position>
-        <Filename Value="settings_form.pas"/>
-        <Caret Line="521" Column="56" TopLine="503"/>
-      </Position>
-      <Position>
-        <Filename Value="settings_form.pas"/>
-        <Caret Line="524" Column="66" TopLine="505"/>
-      </Position>
-      <Position>
-        <Filename Value="settings_form.pas"/>
-        <Caret Line="844" Column="63" TopLine="824"/>
-      </Position>
-      <Position>
-        <Filename Value="settings_form.pas"/>
-        <Caret Line="1241" Column="4" TopLine="1229"/>
+        <Caret Line="91" Column="21" TopLine="71"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
-        <Caret Line="643" Column="22" TopLine="623"/>
+        <Caret Line="91" Column="34" TopLine="71"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
+        <Caret Line="261" Column="70" TopLine="241"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
-        <Caret Line="4519" Column="5" TopLine="4496"/>
+        <Caret Line="271" Column="50" TopLine="251"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
-        <Caret Line="15" Column="70"/>
+        <Caret Line="2375" Column="102" TopLine="2361"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
+        <Caret Line="2485" Column="60" TopLine="2469"/>
       </Position>
       <Position>
         <Filename Value="settings_form.pas"/>
-        <Caret Line="4311" Column="23" TopLine="4294"/>
+        <Caret Line="3099" Column="64" TopLine="3082"/>
+      </Position>
+      <Position>
+        <Filename Value="settings_form.pas"/>
+        <Caret Line="4002" Column="79" TopLine="3985"/>
+      </Position>
+      <Position>
+        <Filename Value="settings_form.pas"/>
+        <Caret Line="91" Column="34" TopLine="81"/>
+      </Position>
+      <Position>
+        <Filename Value="settings_form.pas"/>
+        <Caret Line="260" Column="26" TopLine="241"/>
+      </Position>
+      <Position>
+        <Filename Value="settings_form.pas"/>
+        <Caret Line="270" Column="26" TopLine="251"/>
+      </Position>
+      <Position>
+        <Filename Value="settings_form.pas"/>
+        <Caret Line="2374" Column="37" TopLine="2355"/>
+      </Position>
+      <Position>
+        <Filename Value="settings_form.pas"/>
+        <Caret Line="2482" Column="60" TopLine="2463"/>
+      </Position>
+      <Position>
+        <Filename Value="settings_form.pas"/>
+        <Caret Line="3098" Column="61" TopLine="3079"/>
       </Position>
     </JumpHistory>
     <RunParams>

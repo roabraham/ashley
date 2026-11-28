@@ -219,7 +219,7 @@ HELP);
         $failed = 0;
         foreach ($rows as $row) {
             $id = intval(trim($row['id'] ?? 0));
-            $text = trim($row['user_prompt'] ?? '');
+            $text = trim((string) ($row['user_prompt'] ?? ''));
             if ($text !== '') {
                 try {
                     $response = $client->request('POST', $embeddingUrl, ['json' => ['input' => $text]]);

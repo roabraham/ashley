@@ -242,7 +242,7 @@ class TTScontroller extends AbstractController
     protected function extractContentType(array $headers): string {
         if (empty($headers)) { return ''; }
         foreach ($headers as $key => $value) {
-            $keyValidated = strtolower(trim($key ?? ''));
+            $keyValidated = strtolower(trim((string) ($key ?? '')));
             if (empty($keyValidated)) { continue; }
             if ($keyValidated != 'content-type') { continue; }
             $valueFinal = $value;
