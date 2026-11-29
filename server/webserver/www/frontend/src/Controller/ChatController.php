@@ -118,15 +118,16 @@ class ChatController extends AbstractController
                 if (is_array($history)) { $hasSessionConversation = true; }
             }
         }
+        $initialMessage = trim((string) ($persona['initial_message']  ?? ''));
         $activePrompt = trim((string) ($persona['active_prompt']  ?? ''));
-        if (!empty($activePrompt)) {
-            $string_replacements = $this->getStringReplacements($persona);
-            if (!empty($string_replacements)) {
-                foreach($string_replacements as $variable => $replacement) {
-                    $activePrompt = trim(str_replace($variable, $replacement, $activePrompt));
-                }
-                $persona['active_prompt'] = $activePrompt;
+        $string_replacements = $this->getStringReplacements($persona);
+        if (!empty($string_replacements)) {
+            foreach($string_replacements as $variable => $replacement) {
+                $initialMessage = trim(str_replace($variable, $replacement, $initialMessage));
+                $activePrompt = trim(str_replace($variable, $replacement, $activePrompt));
             }
+            $persona['initial_message'] = $initialMessage;
+            $persona['active_prompt'] = $activePrompt;
         }
         $requestTimeout = max(intval(trim($llmConfig['request_timeout'] ?? self::DEFAULT_REQUEST_TIMEOUT)), 1);
         $tts_enabled = ($llmConfig['tts_enabled'] ?? false);
