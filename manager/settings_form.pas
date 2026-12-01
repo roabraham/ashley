@@ -9,7 +9,7 @@ uses
   Classes, LCLIntf, SysUtils, DB, SQLite3Conn, SQLDB, Forms, Controls, Graphics,
   Dialogs, StdCtrls, ExtCtrls, ValEdit, ComCtrls, DBCtrls, Grids, Spin, fpjson,
   jsonparser, StrUtils, RegExpr, process, FileUtil, SynHighlighterCss, SynEdit,
-  math, base64, Types, fgl, system_message_editor, progress_form;
+  math, base64, Types, fgl, system_message_editor, code_editor, progress_form;
 
 type
 
@@ -134,12 +134,12 @@ type
     AddTTSparameterButton: TButton;
     { Button to edit the fallback message of the persona. }
     EditFallbackMessageButton: TButton;
+    { Button to edit the CSS override of the persona. }
+    EditCSSoverrideButton: TButton;
     { Button to edit the system prompt of the persona. }
     EditSystemPromptButton: TButton;
     { Button to edit the summary prompt of the persona. }
     EditSummaryPromptButton: TButton;
-    { Group box containing system message controls. }
-    SystemMessagesGroupBox: TGroupBox;
     { SQL query component for loading default TTS models from the database. }
     TTSmodelQuery: TSQLQuery;
     { Process component for running the TTS server. }
@@ -268,8 +268,6 @@ type
     PersonaFullNameLabel: TBoundLabel;
     { Auto-generated bound label for the persona initial message field. }
     PersonaInitialMessageLabel: TBoundLabel;
-    { Label for the persona CSS override field. }
-    PersonaCSSoverrideLabel: TLabel;
     { Scrollable container for the persona tab sheet. }
     PersonaTabSheetScrollBox: TScrollBox;
     { Group box containing persona background image settings. }
@@ -326,10 +324,6 @@ type
     EngineTabSheetScrollBox: TScrollBox;
     { Tab sheet containing persona configuration settings. }
     PersonaTabSheet: TTabSheet;
-    { Syntax-highlighted editor for persona CSS overrides. }
-    PersonaCSSoverride: TSynEdit;
-    { Syntax definition component for CSS highlighting in the persona CSS editor. }
-    CSSsyntaxDefinition: TSynCssSyn;
     { Spin edit control for the persona behavior similarity threshold. }
     PersonaBehaviorSimilarityThreshold: TSpinEdit;
     { Spin edit control for the nginx HTTP port number. }
@@ -394,6 +388,8 @@ type
     procedure AddMainTTSmodelButtonClick(Sender: TObject);
     { Handles add TTS parameter button click. }
     procedure AddTTSparameterButtonClick(Sender: TObject);
+    { Handles edit CSS overrides button click. }
+    procedure EditCSSoverrideButtonClick(Sender: TObject);
     { Handles edit fallback message button click. }
     procedure EditFallbackMessageButtonClick(Sender: TObject);
     { Handles edit summary prompt button click. }
@@ -479,6 +475,8 @@ type
     PersonaSummaryPrompt: TStringList;
     { Container for the fallback message of the selected persona. }
     PersonaFallbackMessage: TStringList;
+    { Container for the CSS override rules of the selected persona. }
+    PersonaCSSoverride: TStringList;
     { Image format for avatar (png, jpg, etc.). }
     AvatarImageFormat: string;
     { Image format for background (png, jpg, etc.). }
@@ -571,6 +569,8 @@ type
     procedure UpdateTTSdeviceListAvailability(const want_to_enable_list, want_to_enable_reload: boolean);
     { Helper procedure to edit system messages. }
     procedure EditSystemMessage(Container: TStringList; const Title: String = '');
+    { Helper procedure to edit code. }
+    procedure EditCode(Container: TStringList; const Title: String = '');
   public
     { Path to the application directory. }
     appdir: AnsiString;
@@ -1565,10 +1565,40 @@ begin
   end;
 end;
 
+//Edit code
+procedure TSettingsForm.EditCode(Container: TStringList; const Title: String = '');
+var TitleFixed: String;
+begin
+  try
+    if not(Assigned(Container)) then
+    begin
+      MessageDlg('Error', 'No code assigned!', mtError, [mbOK], 0);
+      Exit;
+    end;
+    TitleFixed := trim(Title);
+    if length(TitleFixed) >= 1 then
+      CodeEditor.Caption := TitleFixed
+    else
+      CodeEditor.Caption := 'Code Editor';
+    CodeEditor.Content.Lines.Text := Container.Text;
+    if not(CodeEditor.ShowModal = mrOk) then Exit;
+    Container.Text := CodeEditor.Content.Lines.Text;
+  except
+    on x: Exception do
+      MessageDlg('Error', 'Internal error: ' + x.Message, mtError, [mbOK], 0);
+  end;
+end;
+
 //Add TTS parameter
 procedure TSettingsForm.AddTTSparameterButtonClick(Sender: TObject);
 begin
   AddParameter(TTSparameterListEditor);
+end;
+
+//Edit CSS override
+procedure TSettingsForm.EditCSSoverrideButtonClick(Sender: TObject);
+begin
+  EditCode(PersonaCSSoverride, 'Edit CSS overrides');
 end;
 
 //Edit fallback message
@@ -2118,6 +2148,7 @@ begin
     PersonaSystemPrompt.Clear;
     PersonaSummaryPrompt.Clear;
     PersonaFallbackMessage.Clear;
+    PersonaCSSoverride.Clear;
     modelFromDB := '';
     embeddingModelFromDB := '';
     ttsMainModelFromDB := '';
@@ -2501,7 +2532,7 @@ begin
         end;
       end;
       paramValue := trim(RootObj.Get('css_override', ''));
-      if length(paramValue) >= 1 then PersonaCSSoverride.Lines.Text := paramValue;
+      if length(paramValue) >= 1 then PersonaCSSoverride.Text := paramValue;
       paramValue := trim(RootObj.Get('behavior_similarity_threshold', ''));
       if length(paramValue) >= 1 then PersonaBehaviorSimilarityThreshold.Value := StrToIntDef(paramValue, 80);
       if PersonaMemoryMode.Items.Count >= 1 then
@@ -3112,7 +3143,7 @@ begin
         DefaultThemeDarkRadioButton.Checked := false;
       end;
     end;
-    PersonaCSSoverride.Lines.Text := personaItem.CSSoverride;
+    PersonaCSSoverride.Text := personaItem.CSSoverride;
     if personaItem.BehaviorSimilarityThreshold >= 1 then
       PersonaBehaviorSimilarityThreshold.Value := personaItem.BehaviorSimilarityThreshold
     else
@@ -4023,7 +4054,7 @@ begin
           PersonaObj.Add('default_theme', 'DARK')
         else
           PersonaObj.Add('default_theme', 'LIGHT');
-        cssOverride := trim(PersonaCSSoverride.Lines.Text);
+        cssOverride := trim(PersonaCSSoverride.Text);
         if length(cssOverride) >= 1 then PersonaObj.Add('css_override', cssOverride);
         if not(PersonaAvatarImage.Picture.Graphic = nil) then
         begin
@@ -4144,6 +4175,7 @@ begin
     PersonaSystemPrompt := nil;
     PersonaSummaryPrompt := nil;
     PersonaFallbackMessage := nil;
+    PersonaCSSoverride := nil;
     defaultTTSmodelList := nil;
     TitleList := TStringList.Create;
     TitleList.Sorted := true;
@@ -4157,6 +4189,7 @@ begin
     PersonaSystemPrompt := TStringList.Create;
     PersonaSummaryPrompt := TStringList.Create;
     PersonaFallbackMessage := TStringList.Create;
+    PersonaCSSoverride := TStringList.Create;
     defaultTTSmodelList :=  TTTSmodelList.Create;
     //Directories and files
     {$IFDEF MSWINDOWS}
@@ -4343,6 +4376,7 @@ begin
       if Assigned(PersonaSystemPrompt) then FreeAndNil(PersonaSystemPrompt);
       if Assigned(PersonaSummaryPrompt) then FreeAndNil(PersonaSummaryPrompt);
       if Assigned(PersonaFallbackMessage) then FreeAndNil(PersonaFallbackMessage);
+      if Assigned(PersonaCSSoverride) then FreeAndNil(PersonaCSSoverride);
       if Assigned(defaultTTSmodelList) then FreeAndNil(defaultTTSmodelList);
       Abort;
     end;
@@ -4402,6 +4436,7 @@ begin
     if Assigned(PersonaSystemPrompt) then FreeAndNil(PersonaSystemPrompt);
     if Assigned(PersonaSummaryPrompt) then FreeAndNil(PersonaSummaryPrompt);
     if Assigned(PersonaFallbackMessage) then FreeAndNil(PersonaFallbackMessage);
+    if Assigned(PersonaCSSoverride) then FreeAndNil(PersonaCSSoverride);
     if Assigned(defaultTTSmodelList) then FreeAndNil(defaultTTSmodelList);
     ClearEngineComboBox;
     ClearLLMdeviceComboBox;

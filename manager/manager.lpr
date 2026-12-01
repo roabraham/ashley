@@ -10,8 +10,7 @@ uses
   athreads,
   {$ENDIF}
   Interfaces, // this includes the LCL widgetset
-  Forms, main_form, settings_form, about_form, progress_form, 
-system_message_editor
+  Forms, main_form, settings_form, about_form, progress_form, system_message_editor, code_editor
   { you can add units after this };
 
 {$R *.res}
@@ -33,6 +32,6 @@ begin
   Application.CreateForm(TAboutForm, AboutForm);
   Application.CreateForm(TProgressForm, ProgressForm);
   Application.CreateForm(TSystemMessageEditor, SystemMessageEditor);
+  Application.CreateForm(TCodeEditor, CodeEditor);
   Application.Run;
 end.
-
