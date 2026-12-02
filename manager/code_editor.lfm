@@ -80,6 +80,7 @@ object CodeEditor: TCodeEditor
     Top = 361
     Width = 94
     Anchors = [akRight, akBottom]
+    Cancel = True
     Caption = 'Cancel'
     ModalResult = 2
     ParentShowHint = False
@@ -95,12 +96,12 @@ object CodeEditor: TCodeEditor
     Font.Height = -13
     Font.Name = 'Courier New'
     Font.Pitch = fpFixed
-    Font.Quality = fqNonAntialiased
+    Font.Quality = fqCleartypeNatural
     ParentColor = False
     ParentFont = False
     PopupMenu = EditorPopupMenu
     TabOrder = 0
-    Gutter.Width = 68
+    Gutter.Width = 76
     Gutter.MouseActions = <>
     RightGutter.Width = 0
     RightGutter.MouseActions = <>
@@ -547,7 +548,7 @@ object CodeEditor: TCodeEditor
     FoldedCodeColor.FrameColor = clGray
     MouseLinkColor.Background = clNone
     MouseLinkColor.Foreground = clBlue
-    LineHighlightColor.Background = clNone
+    LineHighlightColor.Background = 16775398
     LineHighlightColor.Foreground = clNone
     TabWidth = 4
     inline SynLeftGutterPartList1: TSynGutterPartList
@@ -560,11 +561,11 @@ object CodeEditor: TCodeEditor
         MarkupInfo.Foreground = clNone
       end
       object SynGutterLineNumber1: TSynGutterLineNumber
-        Width = 17
+        Width = 25
         MouseActions = <>
         MarkupInfo.Background = clBtnFace
         MarkupInfo.Foreground = clNone
-        DigitCount = 2
+        DigitCount = 3
         ShowOnlyLineNumbersMultiplesOf = 1
         ZeroStart = False
         LeadingZeros = False
@@ -666,6 +667,7 @@ object CodeEditor: TCodeEditor
   end
   object CSSsyntaxHighlighter: TSynCssSyn
     DefaultFilter = 'Cascading Stylesheets (*.css)|*.css'
+    Enabled = False
     Left = 96
     Top = 16
   end

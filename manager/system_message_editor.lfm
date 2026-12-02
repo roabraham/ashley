@@ -68,7 +68,6 @@ object SystemMessageEditor: TSystemMessageEditor
     Width = 94
     Anchors = [akRight, akBottom]
     Caption = 'OK'
-    Default = True
     ModalResult = 1
     ParentShowHint = False
     ShowHint = True
