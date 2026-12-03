@@ -59,6 +59,8 @@ type
     procedure CutMenuClick(Sender: TObject);
     { Cuts selected text from Content to the clipboard when CutPopupMenu is clicked. }
     procedure CutPopupMenuClick(Sender: TObject);
+    { Asks for confirmation on close. }
+    procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
     { Pastes clipboard content into Content when PasteMenu is clicked. }
     procedure PasteMenuClick(Sender: TObject);
     { Pastes clipboard content into Content when PastePopupMenu is clicked. }
@@ -102,6 +104,31 @@ end;
 procedure TSystemMessageEditor.CutPopupMenuClick(Sender: TObject);
 begin
   Content.CutToClipboard;
+end;
+
+//Confirm form close
+procedure TSystemMessageEditor.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
+begin
+  CanClose := false;
+  try
+    if ModalResult = mrOk then
+    begin
+      CanClose := true;
+      Exit;
+    end;
+    if MessageDlg(
+      'Confirm close',
+      'Close window discarding changes?',
+      mtConfirmation,
+      [mbYes, mbNo],
+      0) = mrYes then CanClose := true;
+  except
+    on x: Exception do
+    begin
+      CanClose := true;
+      MessageDlg('Error', 'Internal error: ' + x.Message, mtError, [mbOK], 0);
+    end;
+  end;
 end;
 
 // Paste clipboard text into Content via main menu.

@@ -52,6 +52,7 @@ object SystemMessageEditor: TSystemMessageEditor
   Menu = MainMenu
   Position = poOwnerFormCenter
   LCLVersion = '4.4.0.0'
+  OnCloseQuery = FormCloseQuery
   object BottomBevel: TBevel
     Left = 8
     Height = 40
@@ -80,7 +81,6 @@ object SystemMessageEditor: TSystemMessageEditor
     Top = 361
     Width = 94
     Anchors = [akRight, akBottom]
-    Cancel = True
     Caption = 'Cancel'
     ModalResult = 2
     ParentShowHint = False

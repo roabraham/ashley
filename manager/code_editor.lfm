@@ -52,6 +52,7 @@ object CodeEditor: TCodeEditor
   Menu = MainMenu
   Position = poOwnerFormCenter
   LCLVersion = '4.4.0.0'
+  OnCloseQuery = FormCloseQuery
   object BottomBevel: TBevel
     Left = 8
     Height = 40
