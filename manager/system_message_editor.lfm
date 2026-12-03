@@ -81,6 +81,7 @@ object SystemMessageEditor: TSystemMessageEditor
     Top = 361
     Width = 94
     Anchors = [akRight, akBottom]
+    Cancel = True
     Caption = 'Cancel'
     ModalResult = 2
     ParentShowHint = False
