@@ -53,6 +53,8 @@ object SystemMessageEditor: TSystemMessageEditor
   Position = poOwnerFormCenter
   LCLVersion = '4.4.0.0'
   OnCloseQuery = FormCloseQuery
+  OnCreate = FormCreate
+  OnShow = FormShow
   object BottomBevel: TBevel
     Left = 8
     Height = 40
@@ -100,6 +102,7 @@ object SystemMessageEditor: TSystemMessageEditor
     ScrollBars = ssAutoBoth
     ShowHint = True
     TabOrder = 0
+    OnChange = ContentChange
   end
   object MainMenu: TMainMenu
     Left = 16

@@ -45,12 +45,16 @@ type
     PasteMenu: TMenuItem;
     { Visual separator between Undo and clipboard items in the Edit menu. }
     Separator1: TMenuItem;
+    { Main content of code editor window. }
     Content: TSynEdit;
+    { CSS format highlighter component. }
     CSSsyntaxHighlighter: TSynCssSyn;
     { Main menu item for undoing the last editing action. }
     UndoMenu: TMenuItem;
     { Button that confirms changes and closes the dialog. }
     OKbutton: TButton;
+    { Sets content changed. }
+    procedure ContentChange(Sender: TObject);
     { Copies selected text from Content to the clipboard when CopyMenu is clicked. }
     procedure CopyMenuClick(Sender: TObject);
     { Copies selected text from Content to the clipboard when CopyPopupMenu is clicked. }
@@ -61,6 +65,10 @@ type
     procedure CutPopupMenuClick(Sender: TObject);
     { Asks for confirmation on close. }
     procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
+    { Sets defaults. }
+    procedure FormCreate(Sender: TObject);
+    { Sets defaults on each activation. }
+    procedure FormShow(Sender: TObject);
     { Pastes clipboard content into Content when PasteMenu is clicked. }
     procedure PasteMenuClick(Sender: TObject);
     { Pastes clipboard content into Content when PastePopupMenu is clicked. }
@@ -71,6 +79,9 @@ type
     procedure SelectAllPopupMenuClick(Sender: TObject);
     { Reverts the last change in Content when UndoMenu is clicked. }
     procedure UndoMenuClick(Sender: TObject);
+  protected
+    { Stores whether the content has been changed. }
+    ContentChanged: Boolean;
   end;
 
 var
@@ -111,6 +122,11 @@ procedure TCodeEditor.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
 begin
   CanClose := false;
   try
+    if not(ContentChanged) then
+    begin
+      CanClose := true;
+      Exit;
+    end;
     if ModalResult = mrOk then
     begin
       CanClose := true;
@@ -129,6 +145,18 @@ begin
       MessageDlg('Error', 'Internal error: ' + x.Message, mtError, [mbOK], 0);
     end;
   end;
+end;
+
+// Set defaults
+procedure TCodeEditor.FormCreate(Sender: TObject);
+begin
+  ContentChanged := false;
+end;
+
+// Set defaults on each activation
+procedure TCodeEditor.FormShow(Sender: TObject);
+begin
+  ContentChanged := false;
 end;
 
 // Paste clipboard text into Content via main menu.
@@ -159,6 +187,12 @@ end;
 procedure TCodeEditor.CopyMenuClick(Sender: TObject);
 begin
   Content.CopyToClipboard;
+end;
+
+// Set content changed
+procedure TCodeEditor.ContentChange(Sender: TObject);
+begin
+  ContentChanged := true;
 end;
 
 // Copy selected text from Content to the clipboard via context menu.

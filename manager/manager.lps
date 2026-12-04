@@ -78,6 +78,8 @@
         <HasResources Value="True"/>
         <ResourceBaseClass Value="Form"/>
         <EditorIndex Value="-1"/>
+        <TopLine Value="181"/>
+        <CursorPos X="5" Y="204"/>
         <UsageCount Value="23"/>
       </Unit>
       <Unit>

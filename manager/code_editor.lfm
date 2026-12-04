@@ -53,6 +53,8 @@ object CodeEditor: TCodeEditor
   Position = poOwnerFormCenter
   LCLVersion = '4.4.0.0'
   OnCloseQuery = FormCloseQuery
+  OnCreate = FormCreate
+  OnShow = FormShow
   object BottomBevel: TBevel
     Left = 8
     Height = 40
@@ -552,6 +554,7 @@ object CodeEditor: TCodeEditor
     LineHighlightColor.Background = 16775398
     LineHighlightColor.Foreground = clNone
     TabWidth = 4
+    OnChange = ContentChange
     inline SynLeftGutterPartList1: TSynGutterPartList
       object SynGutterMarks1: TSynGutterMarks
         Width = 30
