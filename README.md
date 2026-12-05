@@ -1,5 +1,9 @@
 # Ashley - LLM Service Manager
 
+<p align="center">
+    <img src="media/ashley_background_2.jpg" title="Ashley profile image" alt="Ashley profile image">
+</p>
+
 Ashley is an all-in-one, single-click local AI assistant that runs entirely on your own computer. It includes everything needed to run an LLM offline: an llama.cpp LLM inference engine, a Symfony/PHP web chatbot interface, a CEF-based web client (PHP Desktop), and a service manager (written in Free Pascal) into one package - no Internet connection or cloud API key required at runtime.
 
 ## Why Ashley
