@@ -2068,6 +2068,273 @@
     }
 
     // =============================================================================
+    // SECTION 7.5: LOCAL ARITHMETIC EVALUATION (CALCULATOR)
+    // =============================================================================
+    // Evaluates pure arithmetic expressions client-side so the chatbot replies
+    // instantly as a calculator with no call to /api/chat. Mirrors
+    // ChatController::tryEvaluateArithmetic() / tokenizeArithmetic() /
+    // toReversePolish() / evaluateReversePolish() in PHP: a dependency-free
+    // tokenizer + shunting-yard + RPN evaluator. No eval() / new Function() /
+    // equivalent ever touches user input, so code injection is impossible by
+    // construction. Division/modulo by zero, mismatched parentheses, malformed
+    // numbers and non-finite results all cause a graceful non-match so the
+    // caller falls back to the normal chat path.
+    // =============================================================================
+
+    /**
+     * Check whether the user message is a pure arithmetic expression and, if so,
+     * evaluate it locally.
+     *
+     * A "pure arithmetic expression" contains only digits, whitespace, the
+     * decimal dot, the arithmetic operators `+ - * / % ^` and parentheses `( )`,
+     * with at least one number and at least one binary operator. Single bare
+     * numbers such as `5` or `(5)` are intentionally rejected so they still go
+     * through the normal LLM flow. Unary `+` and unary `-` are supported at the
+     * start of the expression, after `(`, or after another operator
+     * (e.g. `-5 + 3`, `5 + (-2)`, `3 * -4`).
+     *
+     * The expression is evaluated with a dependency-free tokenizer +
+     * shunting-yard + RPN evaluator. No eval() / new Function() / equivalent
+     * ever touches user input, so code injection is impossible by construction.
+     * Division/modulo by zero, mismatched parentheses, malformed numbers, and
+     * non-finite results (Infinity/NaN) all cause a graceful non-match, letting
+     * the caller fall back to the normal chat path.
+     *
+     * @param {string} message - The raw user message text to test and optionally
+     *                           evaluate
+     * @return {{matched: boolean, value?: number}} An object with `matched` set
+     *             to `true` and `value` holding the computed result when the
+     *             message is a valid pure expression; `matched` set to `false`
+     *             otherwise (no `value` key)
+     */
+    function tryEvaluateArithmetic(message) {
+        const expr = (typeof message === 'string') ? message.trim() : '';
+        if (expr === '') { return { matched: false }; }
+        // Defense-in-depth whitelist: only digits, whitespace, dot, arithmetic
+        // operators, parentheses. Nothing else can ever reach the evaluator.
+        if (!/^[0-9\s.+*\/%()\^\-]+$/.test(expr)) { return { matched: false }; }
+        if (!/[0-9]/.test(expr)) { return { matched: false }; }
+        // Require at least one binary operator so bare numbers like `5` or
+        // `(5)` still go through the normal chat flow.
+        if (!/[0-9.)]\s*[+\-*/%\^]/.test(expr)) { return { matched: false }; }
+        const tokens = tokenizeArithmetic(expr);
+        if (tokens === null) { return { matched: false }; }
+        const rpn = toReversePolish(tokens);
+        if (rpn === null) { return { matched: false }; }
+        const result = evaluateReversePolish(rpn);
+        if (result === null) { return { matched: false }; }
+        if (!Number.isFinite(result)) { return { matched: false }; }
+        // JS has no distinct int type; every number is an IEEE-754 double. An
+        // integer-valued double renders without a decimal via String(), e.g.
+        // 8 -> "8" and 8.5 -> "8.5", matching PHP's (string) cast for int and
+        // float alike. No cast is performed, so there is no integer overflow
+        // or wraparound; values beyond the safe-integer range simply stay
+        // floating-point.
+        return { matched: true, value: result };
+    }
+
+    /**
+     * Tokenize a whitelisted arithmetic expression into numbers, operators and
+     * parentheses.
+     *
+     * Whitespace is stripped first. Numbers may contain at most one decimal dot.
+     * The `+` and `-` operators are treated as unary when they appear at the
+     * start of the expression, immediately after `(`, or immediately after
+     * another operator; otherwise they are binary. Any character outside the
+     * whitelisted set, or a malformed number such as `..` or a lone `.`, causes
+     * a `null` return so the caller treats the expression as non-arithmetic.
+     *
+     * @param {string} expr - The trimmed, whitelist-validated arithmetic
+     *                        expression string
+     * @return {Array<{type:string,value:mixed}>|null} Token stream where each
+     *             entry has a `type` of `num`, `op`, `unary-op`, `lparen`, or
+     *             `rparen`, plus a `value` for `num`, `op`, and `unary-op`;
+     *             `null` when the expression cannot be tokenized safely
+     */
+    function tokenizeArithmetic(expr) {
+        expr = expr.replace(/\s+/g, '');
+        const len = expr.length;
+        const tokens = [];
+        let i = 0;
+        let prevType = null; // null | 'num' | 'op' | 'unary-op' | 'lparen' | 'rparen'
+        const OPERATORS = '+-*/%^';
+        while (i < len) {
+            const ch = expr[i];
+            if ((ch >= '0' && ch <= '9') || ch === '.') {
+                let num = '';
+                let dotSeen = false;
+                while (i < len && ((expr[i] >= '0' && expr[i] <= '9') || expr[i] === '.')) {
+                    if (expr[i] === '.') {
+                        if (dotSeen) { return null; }
+                        dotSeen = true;
+                    }
+                    num += expr[i];
+                    ++i;
+                }
+                if (num === '' || num === '.') { return null; }
+                tokens.push({ type: 'num', value: parseFloat(num) });
+                prevType = 'num';
+                continue;
+            }
+            if (OPERATORS.indexOf(ch) !== -1) {
+                // Unary + / - when at start, after '(', or after another operator.
+                const isUnary = (ch === '+' || ch === '-') && (prevType === null || prevType === 'lparen' || prevType === 'op' || prevType === 'unary-op');
+                if (isUnary) {
+                    tokens.push({ type: 'unary-op', value: ch });
+                    prevType = 'unary-op';
+                } else {
+                    if (prevType !== 'num' && prevType !== 'rparen') { return null; }
+                    tokens.push({ type: 'op', value: ch });
+                    prevType = 'op';
+                }
+                ++i;
+                continue;
+            }
+            if (ch === '(') {
+                if (prevType === 'num' || prevType === 'rparen') { return null; }
+                tokens.push({ type: 'lparen' });
+                prevType = 'lparen';
+                ++i;
+                continue;
+            }
+            if (ch === ')') {
+                if (prevType === 'lparen' || prevType === 'unary-op' || prevType === 'op') { return null; }
+                tokens.push({ type: 'rparen' });
+                prevType = 'rparen';
+                ++i;
+                continue;
+            }
+            return null;
+        }
+        if (prevType === 'op' || prevType === 'unary-op') { return null; }
+        return tokens;
+    }
+
+    /**
+     * Convert a token stream to Reverse Polish Notation (postfix) via the
+     * shunting-yard algorithm.
+     *
+     * Operators are reordered according to precedence (`^` highest, then unary
+     * `+/-`, then `* / %`, then `+ -`), with `^` and unary operators treated as
+     * right-associative and all binary operators left-associative. Parentheses
+     * are honored and removed from the output. Mismatched or unbalanced
+     * parentheses cause a `null` return so the caller treats the expression as
+     * non-arithmetic.
+     *
+     * @param {Array<{type:string,value:mixed}>} tokens - Token stream produced
+     *                  by {@link tokenizeArithmetic()}
+     * @return {Array<{type:string,value:mixed}>|null} RPN token stream, or
+     *             `null` when the parentheses are mismatched/unbalanced
+     */
+    function toReversePolish(tokens) {
+        const precedence = { '+': 2, '-': 2, '*': 3, '/': 3, '%': 3, 'unary': 4, '^': 5 };
+        const rightAssoc = { '^': true, 'unary': true };
+        const output = [];
+        const stack = [];
+        for (const token of tokens) {
+            if (token.type === 'num') {
+                output.push(token);
+                continue;
+            }
+            if (token.type === 'unary-op') {
+                stack.push(token);
+                continue;
+            }
+            if (token.type === 'op') {
+                const op1 = token.value;
+                while (stack.length > 0) {
+                    const top = stack[stack.length - 1];
+                    if (top.type !== 'op' && top.type !== 'unary-op') { break; }
+                    const topPrec = (top.type === 'unary-op') ? precedence['unary'] : precedence[top.value];
+                    const op1Prec = precedence[op1];
+                    const shouldPop = (op1 in rightAssoc) ? (op1Prec < topPrec) : (op1Prec <= topPrec);
+                    if (!shouldPop) { break; }
+                    stack.pop();
+                    output.push(top);
+                }
+                stack.push(token);
+                continue;
+            }
+            if (token.type === 'lparen') {
+                stack.push(token);
+                continue;
+            }
+            if (token.type !== 'rparen') { continue; }
+            let found = false;
+            while (stack.length > 0) {
+                const top = stack.pop();
+                if (top.type === 'lparen') { found = true; break; }
+                output.push(top);
+            }
+            if (!found) { return null; }
+        }
+        while (stack.length > 0) {
+            const top = stack.pop();
+            if (top.type === 'lparen' || top.type === 'rparen') { return null; }
+            output.push(top);
+        }
+        return output;
+    }
+
+    /**
+     * Evaluate a Reverse Polish Notation token stream and return the numeric
+     * result.
+     *
+     * Binary operators pop two operands from the stack and push the result back.
+     * Unary operators (`+`, `-`) pop a single operand and push the result back
+     * (negation for `-`, identity for `+`). Division and modulo explicitly guard
+     * against division-by-zero. Exponentiation uses PHP's `pow()` equivalent
+     * (`Math.pow`). If the stack ever has insufficient operands when an operator
+     * is encountered, or if more than one value remains on the stack at the end,
+     * `null` is returned so the caller falls back to the normal chat path.
+     * Results that are not finite (Infinity/NaN) are rejected by the caller.
+     *
+     * @param {Array<{type:string,value:mixed}>} rpn - RPN token stream produced
+     *                by {@link toReversePolish()}
+     * @return {number|null} The computed floating-point result, or `null` on
+     *             division/modulo by zero, insufficient operands, or leftover
+     *             stack values
+     */
+    function evaluateReversePolish(rpn) {
+        const stack = [];
+        for (const token of rpn) {
+            if (token.type === 'num') {
+                stack.push(token.value);
+                continue;
+            }
+            if (token.type === 'unary-op') {
+                if (stack.length < 1) { return null; }
+                const a = stack.pop();
+                stack.push(token.value === '-' ? -a : a);
+                continue;
+            }
+            if (token.type !== 'op') { continue; }
+            if (stack.length < 2) { return null; }
+            const b = stack.pop();
+            const a = stack.pop();
+            switch (token.value) {
+                case '+': stack.push(a + b); break;
+                case '-': stack.push(a - b); break;
+                case '*': stack.push(a * b); break;
+                case '/':
+                    if (b === 0.0) { return null; }
+                    stack.push(a / b);
+                    break;
+                case '%':
+                    if (b === 0.0) { return null; }
+                    stack.push(a % b);
+                    break;
+                case '^':
+                    if (a === 0.0 && b < 0) { return null; }
+                    stack.push(Math.pow(a, b));
+                    break;
+            }
+        }
+        if (stack.length !== 1) { return null; }
+        return stack[0];
+    }
+
+    // =============================================================================
     // SECTION 8: MAIN FORM SUBMIT HANDLER
     // =============================================================================
 
@@ -2110,6 +2377,16 @@
         DOM.input.classList.remove('is-invalid');
         DOM.input.style.height = 'auto';
         closeAutocomplete();
+        // Local arithmetic evaluation: reply instantly without any API call.
+        // Mirrors ChatController::tryEvaluateArithmetic() on the server.
+        const calculation = tryEvaluateArithmetic(message);
+        if (calculation.matched) {
+            const reply = String(calculation.value);
+            appendMessage('chatbot', reply);
+            maybeSpeak(reply);
+            finishProcessing();
+            return;
+        }
         // In streaming mode, history is entirely client-side. Check compression here
         // before either the embedding or direct-LLM paths.
         if (AppState.responseMode === 2 && getHistoryTokenCount(message) > AppState.warningThreshold && AppState.chatHistory.length > 0) {

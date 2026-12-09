@@ -678,9 +678,10 @@ class ChatController extends AbstractController
                 return $this->json(['reply' => "{$botName} is thinking!"]);
             }
         }
+        // Arithmetic expression matching
+        $calculation = $this->tryEvaluateArithmetic($userMessage);
+        if (!empty($calculation['matched'])) { return $this->json(['reply' => (string) $calculation['value']]); }
         // Behavior matching (pre-LLM, short-circuits on hit)
-        // Fast path (exact match on user_prompt) works without embedding service
-        // Slow path (embedding similarity) requires embedding service
         if (intval($persona['personality_id'] ?? 0) > 0) {
             $behaviorResult = $this->tryBehaviorMatching($userMessage, $session, $llmConfig, $persona, $embeddingEnabled);
             if (!empty($behaviorResult)) { return $this->json($behaviorResult); }
@@ -790,6 +791,227 @@ class ChatController extends AbstractController
             $session->save();
             return $this->json(['reply' => "Sorry, LLM seems unresponsive\n(timeout or network error: {$e->getMessage()})"], Response::HTTP_GATEWAY_TIMEOUT);
         }
+    }
+
+    // =========================================================================
+    // PROCESSING ARITHMETIC EXPRESSIONS
+    // =========================================================================
+
+    /**
+     * Check whether the user message is a pure arithmetic expression and, if so, evaluate it.
+     *
+     * A "pure arithmetic expression" contains only digits, whitespace, the decimal dot, the arithmetic operators `+ - * / % ^` and parentheses `( )`, with at least one number and at least one binary operator (parentheses and unary signs alone do not qualify). Single bare numbers such as `5` or `(5)` are intentionally rejected so they still go through the normal LLM flow. Unary `+` and unary `-` are supported at the start of the expression, after `(`, or after another operator (e.g. `-5 + 3`, `5 + (-2)`, `3 * -4`).
+     *
+     * The expression is evaluated with a dependency-free tokenizer + shunting-yard + RPN evaluator. No `eval()` or similar mechanism ever touches user input, so code injection is impossible by construction. Division/modulo by zero, mismatched parentheses, malformed numbers, and non-finite results (INF/NAN) all cause a graceful non-match, letting the caller fall back to the normal chat path.
+     *
+     * The resulting value is returned as an `int` only when it is finite, within PHP integer bounds (`abs($result) <= PHP_INT_MAX`), and a whole number that round-trips safely through `(int)`. Otherwise it is kept as a `float` to avoid integer overflow or wraparound on large values.
+     *
+     * @param string $message The raw user message text to test and optionally evaluate
+     * @return array{matched: bool, value?: int|float} Associative array with `matched` set to `true` and `value` holding the computed result when the message is a valid pure expression; `matched` set to `false` otherwise (no `value` key)
+     */
+    protected function tryEvaluateArithmetic(string $message): array {
+        $expr = trim($message);
+        if ($expr == '') { return ['matched' => false]; }
+        // Defense-in-depth whitelist: only digits, whitespace, dot, arithmetic operators, parentheses.
+        // No letters, quotes, semicolons, backticks, dollar signs, or braces can ever reach the evaluator.
+        if (!preg_match('/^[0-9\s\.\+\-\*\/\%\(\)\^]+$/', $expr)) { return ['matched' => false]; }
+        if (!preg_match('/[0-9]/', $expr)) { return ['matched' => false]; }
+        if (!preg_match('/[0-9\.\)]\s*[\+\-\*\/\%\^]/', $expr)) { return ['matched' => false]; }
+        $tokens = $this->tokenizeArithmetic($expr);
+        if (!isset($tokens)) { return ['matched' => false]; }
+        $rpn = $this->toReversePolish($tokens);
+        if (!isset($rpn)) { return ['matched' => false]; }
+        $result = $this->evaluateReversePolish($rpn);
+        if (!isset($result)) { return ['matched' => false]; }
+        if (!is_finite($result)) { return ['matched' => false]; }
+        // Only cast to int when safely within PHP integer bounds and a whole number that round-trips.
+        if (abs($result) <= PHP_INT_MAX) {
+            if (floor($result) === $result && ((float)((int) $result)) === $result) {
+                $result = (int) $result;
+            }
+        }
+        return ['matched' => true, 'value' => $result];
+    }
+
+    /**
+     * Tokenize a whitelisted arithmetic expression into numbers, operators, and parentheses.
+     *
+     * Whitespace is stripped first. Numbers may contain at most one decimal dot. The `+` and `-` operators are treated as unary when they appear at the start of the expression, immediately after `(`, or immediately after another operator; otherwise they are binary. Any character outside the whitelisted set, or a malformed number such as `..` or a lone `.`, causes a `null` return so the caller treats the expression as non-arithmetic.
+     *
+     * @param string $expr The trimmed, whitelist-validated arithmetic expression string
+     * @return array<int,array{type:string,value:mixed}>|null Token stream where each entry has a `type` of `num`, `op`, `unary-op`, `lparen`, or `rparen`, plus a `value` for `num`, `op`, and `unary-op`; `null` when the expression cannot be tokenized safely
+     */
+    protected function tokenizeArithmetic(string $expr): ?array {
+        $expr = preg_replace('/\s+/', '', $expr);
+        $len = strlen($expr);
+        $tokens = [];
+        $i = 0;
+        $prevType = null; // null | 'num' | 'op' | 'unary-op' | 'lparen' | 'rparen'
+        while ($i < $len) {
+            $ch = $expr[$i];
+            if (($ch >= '0' && $ch <= '9') || $ch == '.') {
+                $num = '';
+                $dotSeen = false;
+                while ($i < $len && (($expr[$i] >= '0' && $expr[$i] <= '9') || $expr[$i] == '.')) {
+                    if ($expr[$i] == '.') {
+                        if ($dotSeen) { return null; }
+                        $dotSeen = true;
+                    }
+                    $num .= $expr[$i];
+                    ++$i;
+                }
+                if ($num == '' || $num == '.') { return null; }
+                $tokens[] = ['type' => 'num', 'value' => (float) $num];
+                $prevType = 'num';
+                continue;
+            }
+            if (in_array($ch, ['+', '-', '*', '/', '%', '^'], true)) {
+                // Unary + / - when at start, after '(', or after another operator.
+                $isUnary = (in_array($ch, ['+', '-'], true) && ((!isset($prevType)) || in_array($prevType, ['lparen', 'op', 'unary-op'], true)));
+                if ($isUnary) {
+                    $tokens[] = ['type' => 'unary-op', 'value' => $ch];
+                    $prevType = 'unary-op';
+                } else {
+                    if (!in_array($prevType, ['num', 'rparen'], true)) { return null; }
+                    $tokens[] = ['type' => 'op', 'value' => $ch];
+                    $prevType = 'op';
+                }
+                ++$i;
+                continue;
+            }
+            if ($ch == '(') {
+                if (in_array($prevType, ['num', 'rparen'], true)) { return null; }
+                $tokens[] = ['type' => 'lparen'];
+                $prevType = 'lparen';
+                ++$i;
+                continue;
+            }
+            if ($ch == ')') {
+                if (in_array($prevType, ['lparen', 'unary-op', 'op'], true)) { return null; }
+                $tokens[] = ['type' => 'rparen'];
+                $prevType = 'rparen';
+                ++$i;
+                continue;
+            }
+            return null;
+        }
+        if (in_array($prevType, ['op', 'unary-op'], true)) { return null; }
+        return $tokens;
+    }
+
+    /**
+     * Convert a token stream to Reverse Polish Notation (postfix) via the shunting-yard algorithm.
+     *
+     * Operators are reordered according to precedence (`^` highest, then `unary +/-`, then `* / %`, then `+ -`), with `^` and unary operators treated as right-associative and all binary operators left-associative. Parentheses are honored and removed from the output. Mismatched or unbalanced parentheses cause a `null` return so the caller treats the expression as non-arithmetic.
+     *
+     * @param array<int,array{type:string,value:mixed}> $tokens Token stream produced by {@see tokenizeArithmetic()}
+     * @return array<int,array{type:string,value:mixed}>|null RPN token stream, or `null` when the parentheses are mismatched/unbalanced
+     */
+    protected function toReversePolish(array $tokens): ?array {
+        $precedence = ['+' => 2, '-' => 2, '*' => 3, '/' => 3, '%' => 3, 'unary' => 4, '^' => 5];
+        $rightAssoc = ['^' => true, 'unary' => true];
+        $output = [];
+        $stack = [];
+        foreach ($tokens as $token) {
+            if ($token['type'] == 'num') {
+                $output[] = $token;
+                continue;
+            }
+            if ($token['type'] == 'unary-op') {
+                $stack[] = $token;
+                continue;
+            }
+            if ($token['type'] == 'op') {
+                $op1 = $token['value'];
+                while (!empty($stack)) {
+                    $top = end($stack);
+                    if (!in_array((string) ($top['type'] ?? ''), ['op', 'unary-op'])) { break; }
+                    $topPrec = ($top['type'] == 'unary-op') ? $precedence['unary'] : $precedence[$top['value']];
+                    $op1Prec = $precedence[$op1];
+                    $shouldPop = isset($rightAssoc[$op1]) ? ($op1Prec < $topPrec) : ($op1Prec <= $topPrec);
+                    if (!$shouldPop) { break; }
+                    array_pop($stack);
+                    $output[] = $top;
+                }
+                $stack[] = $token;
+                continue;
+            }
+            if ($token['type'] == 'lparen') {
+                $stack[] = $token;
+                continue;
+            }
+            if ($token['type'] != 'rparen') { continue; }
+            $found = false;
+            while (!empty($stack)) {
+                $top = array_pop($stack);
+                if ($top['type'] == 'lparen') {
+                    $found = true;
+                    break;
+                }
+                $output[] = $top;
+            }
+            if (!$found) { return null; }
+        }
+        while (!empty($stack)) {
+            $top = array_pop($stack);
+            if ($top['type'] == 'lparen') { return null; }
+            if ($top['type'] == 'rparen') { return null; }
+            $output[] = $top;
+        }
+        return $output;
+    }
+
+    /**
+     * Evaluate a Reverse Polish Notation token stream and return the numeric result.
+     *
+     * Binary operators pop two operands from the stack and push the result back. Unary operators (`+`, `-`) pop a single operand and push the result back (negation for `-`, identity for `+`). Division and modulo explicitly guard against division-by-zero. Exponentiation uses PHP's `pow()`. If the stack ever has insufficient operands when an operator is encountered, or if more than one value remains on the stack at the end, `null` is returned so the caller falls back to the normal chat path. Results that are not finite (INF/NAN) are rejected by the caller.
+     *
+     * @param array<int,array{type:string,value:mixed}> $rpn RPN token stream produced by {@see toReversePolish()}
+     * @return float|null The computed floating-point result, or `null` on division/modulo by zero, insufficient operands, or leftover stack values
+     */
+    protected function evaluateReversePolish(array $rpn): ?float {
+        $stack = [];
+        foreach ($rpn as $token) {
+            if ($token['type'] == 'num') {
+                $stack[] = $token['value'];
+                continue;
+            }
+            if ($token['type'] == 'unary-op') {
+                if (count($stack) < 1) { return null; }
+                $a = array_pop($stack);
+                $stack[] = ($token['value'] === '-') ? -$a : $a;
+                continue;
+            }
+            if ($token['type'] != 'op') { continue; }
+            if (count($stack) < 2) { return null; }
+            $b = array_pop($stack);
+            $a = array_pop($stack);
+            switch ($token['value']) {
+                case '+': $stack[] = $a + $b; break;
+                case '-': $stack[] = $a - $b; break;
+                case '*': $stack[] = $a * $b; break;
+                case '/':
+                {
+                    if ($b == 0.0) { return null; }
+                    $stack[] = $a / $b;
+                    break;
+                }
+                case '%':
+                {
+                    if ($b == 0.0) { return null; }
+                    $stack[] = fmod($a, $b);
+                    break;
+                }
+                case '^':
+                {
+                    if ($a == 0.0 && $b < 0) { return null; }
+                    $stack[] = pow($a, $b);
+                    break;
+                }
+            }
+        }
+        if (count($stack) != 1) { return null; }
+        return $stack[0];
     }
 
     // =========================================================================
