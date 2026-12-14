@@ -802,7 +802,9 @@ class ChatController extends AbstractController
      *
      * A "pure arithmetic expression" contains only digits, whitespace, the decimal dot, the arithmetic operators `+ - * / % ^` and parentheses `( )`, with at least one number and at least one binary operator (parentheses and unary signs alone do not qualify). Single bare numbers such as `5` or `(5)` are intentionally rejected so they still go through the normal LLM flow. Unary `+` and unary `-` are supported at the start of the expression, after `(`, or after another operator (e.g. `-5 + 3`, `5 + (-2)`, `3 * -4`).
      *
-     * The expression is evaluated with a dependency-free tokenizer + shunting-yard + RPN evaluator. No `eval()` or similar mechanism ever touches user input, so code injection is impossible by construction. Division/modulo by zero, mismatched parentheses, malformed numbers, and non-finite results (INF/NAN) all cause a graceful non-match, letting the caller fall back to the normal chat path.
+     * Function calls are also recognized: `name(args)` where `name` is one of the whitelisted arithmetic functions (`sqrt`, `sin`, `cos`, `tg`, `ctg`, `lg`, `ln`, `log`). Function names are case-insensitive. Trigonometric functions (`sin`, `cos`, `tg`, `ctg`) expect their argument in degrees. A function call satisfies the "must contain an operator or function call" gate even without a binary operator (e.g. `sqrt(4)` is valid).
+     *
+     * The expression is evaluated with a dependency-free tokenizer + shunting-yard + RPN evaluator. No `eval()` or similar mechanism ever touches user input, so code injection is impossible by construction. Division/modulo by zero, mismatched parentheses, malformed numbers, non-finite results (INF/NAN), and function domain violations all cause a graceful non-match, letting the caller fall back to the normal chat path.
      *
      * The resulting value is returned as an `int` only when it is finite, within PHP integer bounds (`abs($result) <= PHP_INT_MAX`), and a whole number that round-trips safely through `(int)`. Otherwise it is kept as a `float` to avoid integer overflow or wraparound on large values.
      *
@@ -810,43 +812,51 @@ class ChatController extends AbstractController
      * @return array{matched: bool, value?: int|float} Associative array with `matched` set to `true` and `value` holding the computed result when the message is a valid pure expression; `matched` set to `false` otherwise (no `value` key)
      */
     protected function tryEvaluateArithmetic(string $message): array {
-        $expr = trim($message);
-        if ($expr == '') { return ['matched' => false]; }
-        // Defense-in-depth whitelist: only digits, whitespace, dot, arithmetic operators, parentheses.
-        // No letters, quotes, semicolons, backticks, dollar signs, or braces can ever reach the evaluator.
-        if (!preg_match('/^[0-9\s\.\+\-\*\/\%\(\)\^]+$/', $expr)) { return ['matched' => false]; }
-        if (!preg_match('/[0-9]/', $expr)) { return ['matched' => false]; }
-        if (!preg_match('/[0-9\.\)]\s*[\+\-\*\/\%\^]/', $expr)) { return ['matched' => false]; }
-        $tokens = $this->tokenizeArithmetic($expr);
-        if (!isset($tokens)) { return ['matched' => false]; }
-        $rpn = $this->toReversePolish($tokens);
-        if (!isset($rpn)) { return ['matched' => false]; }
-        $result = $this->evaluateReversePolish($rpn);
-        if (!isset($result)) { return ['matched' => false]; }
-        if (!is_finite($result)) { return ['matched' => false]; }
-        // Only cast to int when safely within PHP integer bounds and a whole number that round-trips.
-        if (abs($result) <= PHP_INT_MAX) {
-            if (floor($result) === $result && ((float)((int) $result)) === $result) {
-                $result = (int) $result;
+        try {
+            $expr = trim($message);
+            if ($expr == '') { return ['matched' => false]; }
+            // Defense-in-depth whitelist: digits, letters (for function names), whitespace, dot, arithmetic operators, parentheses, and comma (function argument separator).
+            // Quotes, semicolons, backticks, dollar signs, and braces can never reach the evaluator.
+            if (!preg_match('/^[0-9a-zA-Z\s\.\+\-\*\/\%\(\)\^\,]+$/', $expr)) { return ['matched' => false]; }
+            if (!preg_match('/[0-9]/', $expr)) { return ['matched' => false]; }
+            if (preg_match('/^(\d{4}-\d{2}-\d{2}|24/7|9/11)$/', $expr)) { return ['matched' => false]; }
+            // A valid expression needs either a binary operator or a function call (name followed by '(').
+            // Bare numbers such as `5` or `(5)` are intentionally rejected so they fall back to chat.
+            if ((!preg_match('/[0-9\.\)]\s*[\+\-\*\/\%\^]/', $expr)) && (!preg_match('/[a-zA-Z]+\s*\(/', $expr))) { return ['matched' => false]; }
+            $tokens = $this->tokenizeArithmetic($expr);
+            if (!isset($tokens)) { return ['matched' => false]; }
+            $rpn = $this->toReversePolish($tokens);
+            if (!isset($rpn)) { return ['matched' => false]; }
+            $result = $this->evaluateReversePolish($rpn);
+            if (!isset($result)) { return ['matched' => false]; }
+            if (!is_finite($result)) { return ['matched' => false]; }
+            // Only cast to int when safely within PHP integer bounds and a whole number that round-trips.
+            if (abs($result) <= PHP_INT_MAX) {
+                if (floor($result) === $result && ((float)((int) $result)) === $result) {
+                    $result = (int) $result;
+                }
             }
+            return ['matched' => true, 'value' => $result];
+        } catch (\Throwable $e) {
+            return ['matched' => false];
         }
-        return ['matched' => true, 'value' => $result];
     }
 
     /**
-     * Tokenize a whitelisted arithmetic expression into numbers, operators, and parentheses.
+     * Tokenize a whitelisted arithmetic expression into numbers, operators, parentheses, function calls, and commas.
      *
-     * Whitespace is stripped first. Numbers may contain at most one decimal dot. The `+` and `-` operators are treated as unary when they appear at the start of the expression, immediately after `(`, or immediately after another operator; otherwise they are binary. Any character outside the whitelisted set, or a malformed number such as `..` or a lone `.`, causes a `null` return so the caller treats the expression as non-arithmetic.
+     * Whitespace is stripped first. Numbers may contain at most one decimal dot. The `+` and `-` operators are treated as unary when they appear at the start of the expression, immediately after `(`, or immediately after another operator; otherwise they are binary. A letter sequence followed by `(` is tokenized as a `function` token (the name is lowercased and validated against the whitelist) plus a `lparen`. A `,` is tokenized as a `comma` token, legal only after `num` or `rparen` inside a function argument list. Any character outside the whitelisted set, or a malformed number such as `..` or a lone `.`, causes a `null` return so the caller treats the expression as non-arithmetic.
      *
      * @param string $expr The trimmed, whitelist-validated arithmetic expression string
-     * @return array<int,array{type:string,value:mixed}>|null Token stream where each entry has a `type` of `num`, `op`, `unary-op`, `lparen`, or `rparen`, plus a `value` for `num`, `op`, and `unary-op`; `null` when the expression cannot be tokenized safely
+     * @return array<int,array{type:string,value:mixed}>|null Token stream where each entry has a `type` of `num`, `op`, `unary-op`, `function`, `comma`, `lparen`, or `rparen`, plus a `value` for `num`, `op`, `unary-op`, and `function`; `null` when the expression cannot be tokenized safely
      */
     protected function tokenizeArithmetic(string $expr): ?array {
         $expr = preg_replace('/\s+/', '', $expr);
         $len = strlen($expr);
         $tokens = [];
         $i = 0;
-        $prevType = null; // null | 'num' | 'op' | 'unary-op' | 'lparen' | 'rparen'
+        $prevType = null; // null | 'num' | 'op' | 'unary-op' | 'function' | 'comma' | 'lparen' | 'rparen'
+        $parens = [];
         while ($i < $len) {
             $ch = $expr[$i];
             if (($ch >= '0' && $ch <= '9') || $ch == '.') {
@@ -867,7 +877,7 @@ class ChatController extends AbstractController
             }
             if (in_array($ch, ['+', '-', '*', '/', '%', '^'], true)) {
                 // Unary + / - when at start, after '(', or after another operator.
-                $isUnary = (in_array($ch, ['+', '-'], true) && ((!isset($prevType)) || in_array($prevType, ['lparen', 'op', 'unary-op'], true)));
+                $isUnary = (in_array($ch, ['+', '-'], true) && ((!isset($prevType)) || in_array($prevType, ['lparen', 'comma', 'op', 'unary-op'], true)));
                 if ($isUnary) {
                     $tokens[] = ['type' => 'unary-op', 'value' => $ch];
                     $prevType = 'unary-op';
@@ -883,13 +893,49 @@ class ChatController extends AbstractController
                 if (in_array($prevType, ['num', 'rparen'], true)) { return null; }
                 $tokens[] = ['type' => 'lparen'];
                 $prevType = 'lparen';
+                $parens[] = 0;
                 ++$i;
                 continue;
             }
             if ($ch == ')') {
-                if (in_array($prevType, ['lparen', 'unary-op', 'op'], true)) { return null; }
+                if (in_array($prevType, ['lparen', 'unary-op', 'op', 'comma'], true)) { return null; }
+                if (empty($parens) || array_pop($parens) !== 0) { return null; }
                 $tokens[] = ['type' => 'rparen'];
                 $prevType = 'rparen';
+                ++$i;
+                continue;
+            }
+            if ($ch == ',') {
+                // Comma is only legal inside a function argument list, after a number or ')'.
+                if (!in_array($prevType, ['num', 'rparen'], true)) { return null; }
+                if (empty($parens) || end($parens) === 0) { return null; }
+                --$parens[count($parens) - 1];
+                $tokens[] = ['type' => 'comma'];
+                $prevType = 'comma';
+                ++$i;
+                continue;
+            }
+            if (ctype_alpha($ch)) {
+                // Function call: consume the full identifier (letters/digits/underscore).
+                $name = '';
+                while ($i < $len && (ctype_alnum($expr[$i]) || $expr[$i] == '_')) {
+                    $name .= $expr[$i];
+                    ++$i;
+                }
+                // Whitespace already stripped; '(' must immediately follow the name.
+                if ($i >= $len || $expr[$i] != '(') { return null; }
+                $funcName = strtolower(trim($name));
+                $arithmeticFunctions = $this->getArithmeticFunctions();
+                if (empty($arithmeticFunctions)) { return null; }
+                if (!isset($arithmeticFunctions[$funcName])) { return null; }
+                // A function token is legal at start, after '(', or after an operator; illegal directly after a number or ')' (missing explicit multiplication).
+                if (in_array($prevType, ['num', 'rparen'], true)) { return null; }
+                $tokens[] = ['type' => 'function', 'value' => $funcName];
+                $prevType = 'function';
+                // Consume the '(' as a lparen.
+                $tokens[] = ['type' => 'lparen'];
+                $prevType = 'lparen';
+                $parens[] = $arithmeticFunctions[$funcName] - 1;
                 ++$i;
                 continue;
             }
@@ -919,6 +965,26 @@ class ChatController extends AbstractController
             }
             if ($token['type'] == 'unary-op') {
                 $stack[] = $token;
+                continue;
+            }
+            if ($token['type'] == 'function') {
+                // Function markers sit on the stack until their closing ')' pops them to output.
+                $stack[] = $token;
+                continue;
+            }
+            if ($token['type'] == 'comma') {
+                // Pop operators until the matching '('; do not discard the '(' itself.
+                $found = false;
+                while (!empty($stack)) {
+                    $top = array_pop($stack);
+                    if ($top['type'] == 'lparen') {
+                        $found = true;
+                        $stack[] = $top; // put the '(' back
+                        break;
+                    }
+                    $output[] = $top;
+                }
+                if (!$found) { return null; }
                 continue;
             }
             if ($token['type'] == 'op') {
@@ -951,11 +1017,18 @@ class ChatController extends AbstractController
                 $output[] = $top;
             }
             if (!$found) { return null; }
+            // After discarding the matching '(', pop the function marker (if any) to output.
+            if (empty($stack)) { continue; }
+            $top = end($stack);
+            if ($top['type'] != 'function') { continue; }
+            array_pop($stack);
+            $output[] = $top;
         }
         while (!empty($stack)) {
             $top = array_pop($stack);
             if ($top['type'] == 'lparen') { return null; }
             if ($top['type'] == 'rparen') { return null; }
+            if ($top['type'] == 'function') { return null; }
             $output[] = $top;
         }
         return $output;
@@ -964,7 +1037,7 @@ class ChatController extends AbstractController
     /**
      * Evaluate a Reverse Polish Notation token stream and return the numeric result.
      *
-     * Binary operators pop two operands from the stack and push the result back. Unary operators (`+`, `-`) pop a single operand and push the result back (negation for `-`, identity for `+`). Division and modulo explicitly guard against division-by-zero. Exponentiation uses PHP's `pow()`. If the stack ever has insufficient operands when an operator is encountered, or if more than one value remains on the stack at the end, `null` is returned so the caller falls back to the normal chat path. Results that are not finite (INF/NAN) are rejected by the caller.
+     * Binary operators pop two operands from the stack and push the result back. Unary operators (`+`, `-`) pop a single operand and push the result back (negation for `-`, identity for `+`). Function tokens pop `arity` operands (last-popped = first argument) and delegate to {@see applyArithmeticFunction()}. Division and modulo explicitly guard against division-by-zero. Exponentiation uses PHP's `pow()`. Trigonometric functions (`sin`, `cos`, `tg`, `ctg`) expect degrees and use `deg2rad()` internally; near-asymptote and near-zero results are snapped to clean values via {@see snapTrig()}, and domain violations (e.g. `tg(90)`, `ctg(0)`) return `null`. If the stack ever has insufficient operands when an operator is encountered, or if more than one value remains on the stack at the end, `null` is returned so the caller falls back to the normal chat path. Results that are not finite (INF/NAN) are rejected by the caller.
      *
      * @param array<int,array{type:string,value:mixed}> $rpn RPN token stream produced by {@see toReversePolish()}
      * @return float|null The computed floating-point result, or `null` on division/modulo by zero, insufficient operands, or leftover stack values
@@ -980,6 +1053,20 @@ class ChatController extends AbstractController
                 if (count($stack) < 1) { return null; }
                 $a = array_pop($stack);
                 $stack[] = ($token['value'] === '-') ? -$a : $a;
+                continue;
+            }
+            if ($token['type'] == 'function') {
+                $arity = $this->getFunctionArity($token['value']);
+                if (!isset($arity)) { return null; }
+                if (count($stack) < $arity) { return null; }
+                $args = [];
+                for ($k = 0; $k < $arity; ++$k) {
+                    $args[] = array_pop($stack);
+                }
+                $args = array_reverse($args); // first argument at index 0
+                $result = $this->applyArithmeticFunction($token['value'], $args);
+                if (!isset($result)) { return null; }
+                $stack[] = $result;
                 continue;
             }
             if ($token['type'] != 'op') { continue; }
@@ -1012,6 +1099,119 @@ class ChatController extends AbstractController
         }
         if (count($stack) != 1) { return null; }
         return $stack[0];
+    }
+
+    /**
+     * Returns the whitelisted arithmetic functions and their arities.
+     *
+     * This is the single source of truth for which function names are accepted. Unknown names (e.g. `system`, `exec`, `phpinfo`) are rejected by the tokenizer and never reach the evaluator, so no code-injection surface exists.
+     *
+     * @return array<string,int> Lower-cased function name -> argument count
+     */
+    protected function getArithmeticFunctions(): array {
+        return [
+            'sqrt' => 1,
+            'sin'  => 1,
+            'cos'  => 1,
+            'tg'   => 1,
+            'ctg'  => 1,
+            'lg'   => 1,
+            'ln'   => 1,
+            'log'  => 2,
+        ];
+    }
+
+    /**
+     * Return the arity of a whitelisted function or null when the name is unknown
+     *
+     * @param string $name Lower-cased function name
+     * @return int|null Argument count, or null when the function is not whitelisted
+     */
+    protected function getFunctionArity(string $name): ?int {
+        $nameFixed = strtolower(trim($name));
+        if (empty($nameFixed)) { return null; }
+        $functions = $this->getArithmeticFunctions();
+        return $functions[$nameFixed] ?? null;
+    }
+
+    /**
+     * Snap a trigonometric result to clean values to counter floating-point noise.
+     *
+     * Values within 1e-10 of zero are returned as exactly 0.0 (covers cos(90) ≈ 6e-17). All other values are rounded to 10 decimal places (covers sin(30) ≈ 0.4999...94).
+     *
+     * @param float $value Raw trigonometric result
+     * @return float Snapped value
+     */
+    protected function snapTrig(float $value): float {
+        if (abs($value) < 1.0e-10) { return 0.0; }
+        return round($value, 10);
+    }
+
+    /**
+     * Apply a whitelisted arithmetic function with explicit domain validation.
+     *
+     * Every domain violation (negative square root, non-positive logarithm, tangent at an asymptote, cotangent at a multiple of 180, invalid log base) returns `null` so the caller treats the expression as a non-match and falls back to the normal chat path. PHP math warnings are avoided by construction because invalid arguments never reach `sqrt`, `log`, `log10`, or `tan`.
+     *
+     * Trigonometric functions (`sin`, `cos`, `tg`, `ctg`) expect their argument in degrees and use `deg2rad()` internally. Floating-point noise is countered by {@see snapTrig()}: results within 1e-10 of zero are snapped to exactly 0.0 (e.g. `cos(90)` → 0.0), and all results are rounded to 10 decimal places (e.g. `sin(30)` → 0.5). Near-asymptote detection uses thresholds: `tg()` returns `null` when |tan| > 1e10 (covers 90 + k×180), and `ctg()` returns `null` when |sin| < 1e-10 (covers 0 + k×180). Angles extremely close to these boundaries (within ~1e-10 radians) are intentionally treated as domain violations.
+     *
+     * @param string $name Lower-cased, whitelisted function name
+     * @param array<float> $args Function arguments (already validated for count)
+     * @return float|null The computed finite result, or null on domain violation or non-finite result
+     */
+    protected function applyArithmeticFunction(string $name, array $args): ?float {
+        $nameFixed = strtolower(trim($name));
+        switch ($nameFixed) {
+            case 'sqrt':
+            {
+                $x = $args[0];
+                if ($x < 0.0) { return null; }
+                $result = sqrt($x);
+                break;
+            }
+            case 'sin': $result = $this->snapTrig(sin(deg2rad($args[0]))); break;
+            case 'cos': $result = $this->snapTrig(cos(deg2rad($args[0]))); break;
+            case 'tg':
+            {
+                $tan = tan(deg2rad($args[0]));
+                if (abs($tan) > 1.0e10) { return null; } // near asymptote (90 + k*180)
+                $result = $this->snapTrig($tan);
+                break;
+            }
+            case 'ctg':
+            {
+                $x = deg2rad($args[0]);
+                $sin = sin($x);
+                $cos = cos($x);
+                if (abs($sin) < 1.0e-10) { return null; } // sin is 0 (0, 180, ...)
+                $result = $this->snapTrig($cos / $sin);
+                break;
+            }
+            case 'lg':
+            {
+                $x = $args[0];
+                if ($x <= 0.0) { return null; }
+                $result = log10($x);
+                break;
+            }
+            case 'ln':
+            {
+                $x = $args[0];
+                if ($x <= 0.0) { return null; }
+                $result = log($x);
+                break;
+            }
+            case 'log':
+            {
+                $x = $args[0];
+                $base = $args[1];
+                if ($x <= 0.0 || $base <= 0.0 || $base == 1.0) { return null; }
+                $result = log($x, $base);
+                break;
+            }
+            default: return null;
+        }
+        if (!is_finite($result)) { return null; }
+        return $result;
     }
 
     // =========================================================================

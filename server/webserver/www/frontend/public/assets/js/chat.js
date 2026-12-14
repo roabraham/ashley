@@ -2077,28 +2077,160 @@
     // tokenizer + shunting-yard + RPN evaluator. No eval() / new Function() /
     // equivalent ever touches user input, so code injection is impossible by
     // construction. Division/modulo by zero, mismatched parentheses, malformed
-    // numbers and non-finite results all cause a graceful non-match so the
-    // caller falls back to the normal chat path.
+    // numbers, function domain violations and non-finite results all cause a
+    // graceful non-match so the caller falls back to the normal chat path.
+    // Trigonometric functions (sin, cos, tg, ctg) expect their argument in
+    // degrees and are snapped to clean values to counter floating-point noise
+    // (e.g. sin(30) -> 0.5, cos(90) -> 0, ctg(90) -> 0).
     // =============================================================================
+
+    /**
+     * Whitelisted arithmetic functions and their argument counts.
+     *
+     * This is the single source of truth for which function names are accepted.
+     * Unknown names (e.g. `alert`, `eval`) are rejected by the tokenizer and
+     * never reach the evaluator, so no code-injection surface exists.
+     *
+     * @type {Object<string, number>} Lower-cased function name -> argument count
+     */
+    const ARITHMETIC_FUNCTIONS = {
+        sqrt: 1,
+        sin: 1,
+        cos: 1,
+        tg: 1,
+        ctg: 1,
+        lg: 1,
+        ln: 1,
+        log: 2
+    };
+
+    /**
+     * Return the argument count (arity) of a whitelisted function, or null when
+     * the name is unknown.
+     *
+     * @param {string} name - Lower-cased function name.
+     * @return {number|null} Argument count, or null when not whitelisted.
+     */
+    function getArithmeticFunctionArity(name) {
+        if (typeof name !== 'string') { return null; }
+        const nameFixed = name.trim().toLowerCase();
+        return Object.prototype.hasOwnProperty.call(ARITHMETIC_FUNCTIONS, nameFixed) ? ARITHMETIC_FUNCTIONS[nameFixed] : null;
+    }
+
+    /**
+     * Snap a trigonometric result to clean values to counter floating-point noise.
+     *
+     * Values within 1e-10 of zero are returned as exactly 0 (covers cos(90) ≈ 6e-17).
+     * All other values are rounded to 10 decimal places (covers sin(30) ≈ 0.4999...94).
+     *
+     * @param {number} value - Raw trigonometric result.
+     * @return {number} Snapped value.
+     */
+    function snapTrig(value) {
+        if (Math.abs(value) < 1.0e-10) { return 0; }
+        return Number(value.toFixed(10));
+    }
+
+    /**
+     * Apply a whitelisted arithmetic function with explicit domain validation.
+     *
+     * Every domain violation (negative square root, non-positive logarithm,
+     * tangent at an asymptote, cotangent at a multiple of 180°, invalid log base)
+     * returns null so the caller treats the expression as a non-match and falls
+     * back to the normal chat path. JS math warnings do not exist but invalid
+     * arguments are still guarded before Math calls so NaN/Infinity never leak.
+     *
+     * Trigonometric functions (sin, cos, tg, ctg) expect their argument in
+     * degrees and convert via deg2rad internally. Results are snapped via
+     * snapTrig().
+     *
+     * @param {string}   name - Lower-cased, whitelisted function name.
+     * @param {number[]} args - Function arguments (already validated for count).
+     * @return {number|null} The computed finite result, or null on domain
+     *             violation or non-finite result.
+     */
+    function applyArithmeticFunction(name, args) {
+        if (typeof name !== 'string') { return null; }
+        const nameFixed = name.trim().toLowerCase();
+        switch (nameFixed) {
+            case 'sqrt':
+            {
+                if (args[0] < 0) { return null; }
+                return Math.sqrt(args[0]);
+            }
+            case 'sin': return snapTrig(Math.sin(deg2rad(args[0])));
+            case 'cos': return snapTrig(Math.cos(deg2rad(args[0])));
+            case 'tg':
+            {
+                const tan = Math.tan(deg2rad(args[0]));
+                if (Math.abs(tan) > 1.0e10) { return null; } // near asymptote (90 + k*180)
+                return snapTrig(tan);
+            }
+            case 'ctg':
+            {
+                const x = deg2rad(args[0]);
+                const sin = Math.sin(x);
+                const cos = Math.cos(x);
+                if (Math.abs(sin) < 1.0e-10) { return null; } // sin is 0 (0, 180, ...)
+                return snapTrig(cos / sin);
+            }
+            case 'lg':
+            {
+                if (args[0] <= 0) { return null; }
+                return Math.log10(args[0]);
+            }
+            case 'ln':
+            {
+                if (args[0] <= 0) { return null; }
+                return Math.log(args[0]);
+            }
+            case 'log':
+            {
+                const x = args[0];
+                const base = args[1];
+                if (x <= 0 || base <= 0 || base === 1) { return null; }
+                return Math.log(x) / Math.log(base);
+            }
+            default: return null;
+        }
+    }
+
+    /**
+     * Convert degrees to radians.
+     *
+     * @param {number} degrees
+     * @return {number}
+     */
+    function deg2rad(degrees) {
+        return degrees * (Math.PI / 180);
+    }
 
     /**
      * Check whether the user message is a pure arithmetic expression and, if so,
      * evaluate it locally.
      *
-     * A "pure arithmetic expression" contains only digits, whitespace, the
-     * decimal dot, the arithmetic operators `+ - * / % ^` and parentheses `( )`,
-     * with at least one number and at least one binary operator. Single bare
-     * numbers such as `5` or `(5)` are intentionally rejected so they still go
-     * through the normal LLM flow. Unary `+` and unary `-` are supported at the
-     * start of the expression, after `(`, or after another operator
+     * A "pure arithmetic expression" contains only digits, letters (for
+     * function names), whitespace, the decimal dot, the arithmetic operators
+     * `+ - * / % ^` and parentheses `( )`, with at least one number and at
+     * least one binary operator or function call. Single bare numbers such as
+     * `5` or `(5)` are intentionally rejected so they still go through the
+     * normal LLM flow. Unary `+` and unary `-` are supported at the start of
+     * the expression, after `(`, or after another operator
      * (e.g. `-5 + 3`, `5 + (-2)`, `3 * -4`).
+     *
+     * Function calls are recognized as `name(args)` where `name` is one of the
+     * whitelisted arithmetic functions (`sqrt`, `sin`, `cos`, `tg`, `ctg`,
+     * `lg`, `ln`, `log`). Function names are case-insensitive, so `SQRT(4)`,
+     * `Sqrt(4)` and `sqrt(4)` all mean the same thing. Trigonometric functions
+     * expect their argument in degrees.
      *
      * The expression is evaluated with a dependency-free tokenizer +
      * shunting-yard + RPN evaluator. No eval() / new Function() / equivalent
      * ever touches user input, so code injection is impossible by construction.
-     * Division/modulo by zero, mismatched parentheses, malformed numbers, and
-     * non-finite results (Infinity/NaN) all cause a graceful non-match, letting
-     * the caller fall back to the normal chat path.
+     * Division/modulo by zero, mismatched parentheses, malformed numbers,
+     * non-finite results (Infinity/NaN), and function domain violations all
+     * cause a graceful non-match, letting the caller fall back to the normal
+     * chat path.
      *
      * @param {string} message - The raw user message text to test and optionally
      *                           evaluate
@@ -2108,56 +2240,73 @@
      *             otherwise (no `value` key)
      */
     function tryEvaluateArithmetic(message) {
-        const expr = (typeof message === 'string') ? message.trim() : '';
-        if (expr === '') { return { matched: false }; }
-        // Defense-in-depth whitelist: only digits, whitespace, dot, arithmetic
-        // operators, parentheses. Nothing else can ever reach the evaluator.
-        if (!/^[0-9\s.+*\/%()\^\-]+$/.test(expr)) { return { matched: false }; }
-        if (!/[0-9]/.test(expr)) { return { matched: false }; }
-        // Require at least one binary operator so bare numbers like `5` or
-        // `(5)` still go through the normal chat flow.
-        if (!/[0-9.)]\s*[+\-*/%\^]/.test(expr)) { return { matched: false }; }
-        const tokens = tokenizeArithmetic(expr);
-        if (tokens === null) { return { matched: false }; }
-        const rpn = toReversePolish(tokens);
-        if (rpn === null) { return { matched: false }; }
-        const result = evaluateReversePolish(rpn);
-        if (result === null) { return { matched: false }; }
-        if (!Number.isFinite(result)) { return { matched: false }; }
-        // JS has no distinct int type; every number is an IEEE-754 double. An
-        // integer-valued double renders without a decimal via String(), e.g.
-        // 8 -> "8" and 8.5 -> "8.5", matching PHP's (string) cast for int and
-        // float alike. No cast is performed, so there is no integer overflow
-        // or wraparound; values beyond the safe-integer range simply stay
-        // floating-point.
-        return { matched: true, value: result };
+        try {
+            const expr = (typeof message === 'string') ? message.trim() : '';
+            if (expr === '') { return { matched: false }; }
+            // Defense-in-depth whitelist: digits, letters (for function names),
+            // whitespace, dot, arithmetic operators, parentheses, and comma
+            // (function argument separator). Nothing else can ever reach the
+            // evaluator — quotes, semicolons, backticks, dollar signs, and braces
+            // are blocked, so no injection surface exists.
+            if (!/^[0-9a-zA-Z\s.+*\/%()\^\-\,]+$/.test(expr)) { return { matched: false }; }
+            if (!/[0-9]/.test(expr)) { return { matched: false }; }
+            if (/^(\d{4}-\d{2}-\d{2}|24\/7|9\/11)$/.test(expr)) { return { matched: false }; }
+            // Require at least one binary operator or a function call so bare
+            // numbers like `5` or `(5)` still go through the normal chat flow.
+            if ((!/[0-9.)]\s*[+\-*/%\^]/.test(expr)) && (!/[a-zA-Z]+\s*\(/.test(expr))) { return { matched: false }; }
+            const tokens = tokenizeArithmetic(expr);
+            if (tokens === null) { return { matched: false }; }
+            const rpn = toReversePolish(tokens);
+            if (rpn === null) { return { matched: false }; }
+            const result = evaluateReversePolish(rpn);
+            if (result === null) { return { matched: false }; }
+            if (!Number.isFinite(result)) { return { matched: false }; }
+            // JS has no distinct int type; every number is an IEEE-754 double. An
+            // integer-valued double renders without a decimal via String(), e.g.
+            // 8 -> "8" and 8.5 -> "8.5". No cast is performed, so there is no
+            // integer overflow or wraparound; values beyond the safe-integer range
+            // simply stay floating-point.
+            return { matched: true, value: Number.isInteger(result) ? result : Number(result.toPrecision(14)) };
+        } catch (e) {
+            return { matched: false };
+        }
     }
 
     /**
-     * Tokenize a whitelisted arithmetic expression into numbers, operators and
-     * parentheses.
+     * Tokenize a whitelisted arithmetic expression into numbers, operators,
+     * parentheses, function calls and commas.
      *
      * Whitespace is stripped first. Numbers may contain at most one decimal dot.
      * The `+` and `-` operators are treated as unary when they appear at the
      * start of the expression, immediately after `(`, or immediately after
-     * another operator; otherwise they are binary. Any character outside the
-     * whitelisted set, or a malformed number such as `..` or a lone `.`, causes
-     * a `null` return so the caller treats the expression as non-arithmetic.
+     * another operator; otherwise they are binary. A letter sequence followed
+     * by `(` is tokenized as a `function` token (the name is lowercased and
+     * validated against the whitelist) plus a `lparen`. A `,` is tokenized as
+     * a `comma` token, legal only after `num` or `rparen` inside a function
+     * argument list. Any character outside the whitelisted set, or a malformed
+     * number such as `..` or a lone `.`, causes a `null` return so the caller
+     * treats the expression as non-arithmetic.
      *
      * @param {string} expr - The trimmed, whitelist-validated arithmetic
      *                        expression string
      * @return {Array<{type:string,value:mixed}>|null} Token stream where each
-     *             entry has a `type` of `num`, `op`, `unary-op`, `lparen`, or
-     *             `rparen`, plus a `value` for `num`, `op`, and `unary-op`;
-     *             `null` when the expression cannot be tokenized safely
+     *             entry has a `type` of `num`, `op`, `unary-op`, `function`,
+     *             `comma`, `lparen`, or `rparen`, plus a `value` for `num`,
+     *             `op`, `unary-op`, and `function`; `null` when the expression
+     *             cannot be tokenized safely
      */
     function tokenizeArithmetic(expr) {
         expr = expr.replace(/\s+/g, '');
         const len = expr.length;
         const tokens = [];
         let i = 0;
-        let prevType = null; // null | 'num' | 'op' | 'unary-op' | 'lparen' | 'rparen'
+        let prevType = null; // null | 'num' | 'op' | 'unary-op' | 'function' | 'comma' | 'lparen' | 'rparen'
         const OPERATORS = '+-*/%^';
+        // Stack tracking remaining comma budget per open paren level.
+        // A function token pushes (arity - 1); a grouping '(' pushes 0.
+        // A ',' consumes one budget entry at the current level; a ')' pops
+        // and requires the popped budget to be exactly 0 (all commas used).
+        const parens = [];
         while (i < len) {
             const ch = expr[i];
             if ((ch >= '0' && ch <= '9') || ch === '.') {
@@ -2177,8 +2326,8 @@
                 continue;
             }
             if (OPERATORS.indexOf(ch) !== -1) {
-                // Unary + / - when at start, after '(', or after another operator.
-                const isUnary = (ch === '+' || ch === '-') && (prevType === null || prevType === 'lparen' || prevType === 'op' || prevType === 'unary-op');
+                // Unary + / - when at start, after '(', after a comma, or after another operator.
+                const isUnary = ((ch === '+' || ch === '-') && (prevType === null || prevType === 'lparen' || prevType === 'comma' || prevType === 'op' || prevType === 'unary-op'));
                 if (isUnary) {
                     tokens.push({ type: 'unary-op', value: ch });
                     prevType = 'unary-op';
@@ -2193,14 +2342,52 @@
             if (ch === '(') {
                 if (prevType === 'num' || prevType === 'rparen') { return null; }
                 tokens.push({ type: 'lparen' });
+                parens.push(0);
                 prevType = 'lparen';
                 ++i;
                 continue;
             }
             if (ch === ')') {
-                if (prevType === 'lparen' || prevType === 'unary-op' || prevType === 'op') { return null; }
+                if (prevType === 'lparen' || prevType === 'unary-op' || prevType === 'op' || prevType === 'comma') { return null; }
+                if (parens.length === 0 || parens.pop() !== 0) { return null; }
                 tokens.push({ type: 'rparen' });
                 prevType = 'rparen';
+                ++i;
+                continue;
+            }
+            if (ch === ',') {
+                // Comma is only legal inside a function argument list,
+                // after a number or ')'.
+                if (prevType !== 'num' && prevType !== 'rparen') { return null; }
+                if (parens.length === 0 || parens[parens.length - 1] === 0) { return null; }
+                parens[parens.length - 1] -= 1;
+                tokens.push({ type: 'comma' });
+                prevType = 'comma';
+                ++i;
+                continue;
+            }
+            if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
+                // Function call: consume the full identifier (letters/digits/underscore).
+                let name = '';
+                while (i < len && ((expr[i] >= 'a' && expr[i] <= 'z') || (expr[i] >= 'A' && expr[i] <= 'Z') || (expr[i] >= '0' && expr[i] <= '9') || expr[i] === '_')) {
+                    name += expr[i];
+                    ++i;
+                }
+                // Whitespace already stripped; '(' must immediately follow the name.
+                if (i >= len || expr[i] !== '(') { return null; }
+                const funcName = name.trim().toLowerCase();
+                if (!Object.prototype.hasOwnProperty.call(ARITHMETIC_FUNCTIONS, funcName)) { return null; }
+                // A function token is legal at start, after '(', or after an
+                // operator; illegal directly after a number or ')' (missing
+                // explicit multiplication).
+                if (prevType === 'num' || prevType === 'rparen') { return null; }
+                tokens.push({ type: 'function', value: funcName });
+                prevType = 'function';
+                // Push the comma budget for this function (arity - 1).
+                parens.push(ARITHMETIC_FUNCTIONS[funcName] - 1);
+                // Consume the '(' as a lparen.
+                tokens.push({ type: 'lparen' });
+                prevType = 'lparen';
                 ++i;
                 continue;
             }
@@ -2217,7 +2404,9 @@
      * Operators are reordered according to precedence (`^` highest, then unary
      * `+/-`, then `* / %`, then `+ -`), with `^` and unary operators treated as
      * right-associative and all binary operators left-associative. Parentheses
-     * are honored and removed from the output. Mismatched or unbalanced
+     * are honored and removed from the output. `function` markers sit on the
+     * stack until their closing `)` pops them to output; `comma` separates
+     * arguments of a multi-argument function. Mismatched or unbalanced
      * parentheses cause a `null` return so the caller treats the expression as
      * non-arithmetic.
      *
@@ -2238,6 +2427,27 @@
             }
             if (token.type === 'unary-op') {
                 stack.push(token);
+                continue;
+            }
+            if (token.type === 'function') {
+                // Function markers sit on the stack until their closing ')'
+                // pops them to output.
+                stack.push(token);
+                continue;
+            }
+            if (token.type === 'comma') {
+                // Pop operators until the matching '('; do not discard the '('.
+                let found = false;
+                while (stack.length > 0) {
+                    const top = stack.pop();
+                    if (top.type === 'lparen') {
+                        found = true;
+                        stack.push(top); // put the '(' back
+                        break;
+                    }
+                    output.push(top);
+                }
+                if (!found) { return null; }
                 continue;
             }
             if (token.type === 'op') {
@@ -2267,10 +2477,19 @@
                 output.push(top);
             }
             if (!found) { return null; }
+            // After discarding the matching '(', pop the function marker (if
+            // any) to output.
+            if (stack.length > 0) {
+                const top = stack[stack.length - 1];
+                if (top.type === 'function') {
+                    stack.pop();
+                    output.push(top);
+                }
+            }
         }
         while (stack.length > 0) {
             const top = stack.pop();
-            if (top.type === 'lparen' || top.type === 'rparen') { return null; }
+            if (top.type === 'lparen' || top.type === 'rparen' || top.type === 'function') { return null; }
             output.push(top);
         }
         return output;
@@ -2282,12 +2501,18 @@
      *
      * Binary operators pop two operands from the stack and push the result back.
      * Unary operators (`+`, `-`) pop a single operand and push the result back
-     * (negation for `-`, identity for `+`). Division and modulo explicitly guard
-     * against division-by-zero. Exponentiation uses PHP's `pow()` equivalent
-     * (`Math.pow`). If the stack ever has insufficient operands when an operator
-     * is encountered, or if more than one value remains on the stack at the end,
-     * `null` is returned so the caller falls back to the normal chat path.
-     * Results that are not finite (Infinity/NaN) are rejected by the caller.
+     * (negation for `-`, identity for `+`). Function tokens pop `arity`
+     * operands (last-popped = first argument) and delegate to
+     * {@link applyArithmeticFunction()}. Division and modulo explicitly guard
+     * against division-by-zero. Exponentiation uses `Math.pow`. Trigonometric
+     * functions (`sin`, `cos`, `tg`, `ctg`) expect degrees and use `deg2rad()`
+     * internally; near-asymptote and near-zero results are snapped to clean
+     * values via `snapTrig()`, and domain violations (e.g. `tg(90)`, `ctg(0)`)
+     * return `null`. If the stack ever has insufficient operands when an
+     * operator is encountered, or if more than one value remains on the stack
+     * at the end, `null` is returned so the caller falls back to the normal
+     * chat path. Results that are not finite (Infinity/NaN) are rejected by
+     * the caller.
      *
      * @param {Array<{type:string,value:mixed}>} rpn - RPN token stream produced
      *                by {@link toReversePolish()}
@@ -2306,6 +2531,19 @@
                 if (stack.length < 1) { return null; }
                 const a = stack.pop();
                 stack.push(token.value === '-' ? -a : a);
+                continue;
+            }
+            if (token.type === 'function') {
+                const arity = getArithmeticFunctionArity(token.value);
+                if (arity === null || stack.length < arity) { return null; }
+                const args = [];
+                for (let k = 0; k < arity; ++k) {
+                    args.push(stack.pop());
+                }
+                args.reverse(); // first argument at index 0
+                const result = applyArithmeticFunction(token.value, args);
+                if (result === null) { return null; }
+                stack.push(result);
                 continue;
             }
             if (token.type !== 'op') { continue; }
