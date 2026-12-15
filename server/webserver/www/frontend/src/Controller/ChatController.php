@@ -813,16 +813,19 @@ class ChatController extends AbstractController
      */
     protected function tryEvaluateArithmetic(string $message): array {
         try {
-            $expr = trim($message);
+            $expr = strtolower(trim($message));
             if ($expr == '') { return ['matched' => false]; }
+            // Search for `= ?` ending
+            if (!preg_match('/=\s*\??$/', $expr)) { return ['matched' => false]; }
+            $expr = trim(preg_replace('/=\s*\??$/', '', $expr));
+            if ($expr === '') { return ['matched' => false]; }
             // Defense-in-depth whitelist: digits, letters (for function names), whitespace, dot, arithmetic operators, parentheses, and comma (function argument separator).
             // Quotes, semicolons, backticks, dollar signs, and braces can never reach the evaluator.
-            if (!preg_match('/^[0-9a-zA-Z\s\.\+\-\*\/\%\(\)\^\,]+$/', $expr)) { return ['matched' => false]; }
+            if (!preg_match('/^[0-9a-z\s\.\+\-\*\/\%\(\)\^\,]+$/', $expr)) { return ['matched' => false]; }
             if (!preg_match('/[0-9]/', $expr)) { return ['matched' => false]; }
-            if (preg_match('/^(\d{4}-\d{2}-\d{2}|24/7|9/11)$/', $expr)) { return ['matched' => false]; }
             // A valid expression needs either a binary operator or a function call (name followed by '(').
             // Bare numbers such as `5` or `(5)` are intentionally rejected so they fall back to chat.
-            if ((!preg_match('/[0-9\.\)]\s*[\+\-\*\/\%\^]/', $expr)) && (!preg_match('/[a-zA-Z]+\s*\(/', $expr))) { return ['matched' => false]; }
+            if ((!preg_match('/[0-9\.\)]\s*[\+\-\*\/\%\^]/', $expr)) && (!preg_match('/[a-z]+\s*\(/', $expr))) { return ['matched' => false]; }
             $tokens = $this->tokenizeArithmetic($expr);
             if (!isset($tokens)) { return ['matched' => false]; }
             $rpn = $this->toReversePolish($tokens);
@@ -924,7 +927,7 @@ class ChatController extends AbstractController
                 }
                 // Whitespace already stripped; '(' must immediately follow the name.
                 if ($i >= $len || $expr[$i] != '(') { return null; }
-                $funcName = strtolower(trim($name));
+                $funcName = trim($name);
                 $arithmeticFunctions = $this->getArithmeticFunctions();
                 if (empty($arithmeticFunctions)) { return null; }
                 if (!isset($arithmeticFunctions[$funcName])) { return null; }
@@ -1128,7 +1131,7 @@ class ChatController extends AbstractController
      * @return int|null Argument count, or null when the function is not whitelisted
      */
     protected function getFunctionArity(string $name): ?int {
-        $nameFixed = strtolower(trim($name));
+        $nameFixed = trim($name);
         if (empty($nameFixed)) { return null; }
         $functions = $this->getArithmeticFunctions();
         return $functions[$nameFixed] ?? null;
@@ -1159,7 +1162,7 @@ class ChatController extends AbstractController
      * @return float|null The computed finite result, or null on domain violation or non-finite result
      */
     protected function applyArithmeticFunction(string $name, array $args): ?float {
-        $nameFixed = strtolower(trim($name));
+        $nameFixed = trim($name);
         switch ($nameFixed) {
             case 'sqrt':
             {

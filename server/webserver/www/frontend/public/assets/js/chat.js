@@ -2113,7 +2113,7 @@
      */
     function getArithmeticFunctionArity(name) {
         if (typeof name !== 'string') { return null; }
-        const nameFixed = name.trim().toLowerCase();
+        const nameFixed = name.trim();
         return Object.prototype.hasOwnProperty.call(ARITHMETIC_FUNCTIONS, nameFixed) ? ARITHMETIC_FUNCTIONS[nameFixed] : null;
     }
 
@@ -2135,7 +2135,7 @@
      * Apply a whitelisted arithmetic function with explicit domain validation.
      *
      * Every domain violation (negative square root, non-positive logarithm,
-     * tangent at an asymptote, cotangent at a multiple of 180°, invalid log base)
+     * tangent at an asymptote, cotangent at a multiple of 180, invalid log base)
      * returns null so the caller treats the expression as a non-match and falls
      * back to the normal chat path. JS math warnings do not exist but invalid
      * arguments are still guarded before Math calls so NaN/Infinity never leak.
@@ -2151,7 +2151,7 @@
      */
     function applyArithmeticFunction(name, args) {
         if (typeof name !== 'string') { return null; }
-        const nameFixed = name.trim().toLowerCase();
+        const nameFixed = name.trim();
         switch (nameFixed) {
             case 'sqrt':
             {
@@ -2241,19 +2241,22 @@
      */
     function tryEvaluateArithmetic(message) {
         try {
-            const expr = (typeof message === 'string') ? message.trim() : '';
+            let expr = (typeof message === 'string') ? message.trim().toLowerCase() : '';
+            if (expr === '') { return { matched: false }; }
+            // Search for `= ?` ending
+            if (!(/=\s*\??$/.test(expr))) { return { matched: false }; }
+            expr = expr.replace(/=\s*\??$/, '').trim();
             if (expr === '') { return { matched: false }; }
             // Defense-in-depth whitelist: digits, letters (for function names),
             // whitespace, dot, arithmetic operators, parentheses, and comma
             // (function argument separator). Nothing else can ever reach the
             // evaluator — quotes, semicolons, backticks, dollar signs, and braces
             // are blocked, so no injection surface exists.
-            if (!/^[0-9a-zA-Z\s.+*\/%()\^\-\,]+$/.test(expr)) { return { matched: false }; }
+            if (!/^[0-9a-z\s.+*\/%()\^\-\,]+$/.test(expr)) { return { matched: false }; }
             if (!/[0-9]/.test(expr)) { return { matched: false }; }
-            if (/^(\d{4}-\d{2}-\d{2}|24\/7|9\/11)$/.test(expr)) { return { matched: false }; }
             // Require at least one binary operator or a function call so bare
             // numbers like `5` or `(5)` still go through the normal chat flow.
-            if ((!/[0-9.)]\s*[+\-*/%\^]/.test(expr)) && (!/[a-zA-Z]+\s*\(/.test(expr))) { return { matched: false }; }
+            if ((!/[0-9.)]\s*[+\-*/%\^]/.test(expr)) && (!/[a-z]+\s*\(/.test(expr))) { return { matched: false }; }
             const tokens = tokenizeArithmetic(expr);
             if (tokens === null) { return { matched: false }; }
             const rpn = toReversePolish(tokens);
@@ -2375,7 +2378,7 @@
                 }
                 // Whitespace already stripped; '(' must immediately follow the name.
                 if (i >= len || expr[i] !== '(') { return null; }
-                const funcName = name.trim().toLowerCase();
+                const funcName = name.trim();
                 if (!Object.prototype.hasOwnProperty.call(ARITHMETIC_FUNCTIONS, funcName)) { return null; }
                 // A function token is legal at start, after '(', or after an
                 // operator; illegal directly after a number or ')' (missing
