@@ -40,14 +40,14 @@
                     </span>
                 </button>
                 {% if llmEnabled %}
-                <a href="{{ llm_config.proxy_location ?? '/llamacpp/' }}" class="btn btn-secondary btn-sm shadow-sm w-100" style="border-radius: 15px; font-size: 0.8rem;" target="_blank" title="Open llama.cpp interface">llama.cpp</a>
+                <a href="{{ llm_config.proxy_location ?? '/llamacpp/' }}" class="btn btn-secondary btn-sm shadow-sm w-100" style="border-radius: 15px; font-size: 0.8rem;" target="_blank" title="Open llama.cpp interface"><img src="{{ asset('media/bootstrap_icons/robot.svg') }}" alt="" width="16" height="16" style="vertical-align: middle; margin-right: 4px;"> llama.cpp</a>
                 {% endif %}
                 {% if ttsEnabled %}
-                <a href="{{ path('app_tts_index') }}" class="btn btn-secondary btn-sm shadow-sm w-100" style="border-radius: 15px; font-size: 0.8rem;" target="_blank" title="Open Text-To-Speech interface">Text-To-Speech</a>
+                <a href="{{ path('app_tts_index') }}" class="btn btn-secondary btn-sm shadow-sm w-100" style="border-radius: 15px; font-size: 0.8rem;" target="_blank" title="Open Text-To-Speech interface"><img src="{{ asset('media/bootstrap_icons/volume-up.svg') }}" alt="" width="16" height="16" style="vertical-align: middle; margin-right: 4px;"> Text-To-Speech</a>
                 {% endif %}
-                <button id="export-conversation-btn" type="button" class="btn btn-secondary btn-sm shadow-sm w-100" style="display: none; border-radius: 15px; font-size: 0.8rem;" title="Export conversation">Export</button>
-                <button id="import-conversation-btn" type="button" class="btn btn-secondary btn-sm shadow-sm w-100" style="border-radius: 15px; font-size: 0.8rem;" title="Import conversation">Import</button>
-                <button id="new-session-btn" type="button" class="btn btn-secondary btn-sm shadow-sm w-100" style="border-radius: 15px; font-size: 0.8rem;" title="Start new session">New</button>
+                <button id="export-conversation-btn" type="button" class="btn btn-secondary btn-sm shadow-sm w-100" style="display: none; border-radius: 15px; font-size: 0.8rem;" title="Export conversation"><img src="{{ asset('media/bootstrap_icons/box-arrow-up-right.svg') }}" alt="" width="16" height="16" style="vertical-align: middle; margin-right: 4px;"> Export</button>
+                <button id="import-conversation-btn" type="button" class="btn btn-secondary btn-sm shadow-sm w-100" style="border-radius: 15px; font-size: 0.8rem;" title="Import conversation"><img src="{{ asset('media/bootstrap_icons/box-arrow-in-down.svg') }}" alt="" width="16" height="16" style="vertical-align: middle; margin-right: 4px;"> Import</button>
+                <button id="new-session-btn" type="button" class="btn btn-secondary btn-sm shadow-sm w-100" style="border-radius: 15px; font-size: 0.8rem;" title="Start new session"><img src="{{ asset('media/bootstrap_icons/plus-circle.svg') }}" alt="" width="16" height="16" style="vertical-align: middle; margin-right: 4px;"> New</button>
             </div>
         </div>
     </aside>
@@ -57,8 +57,8 @@
             <div id="chat-form" class="d-flex position-relative" autocomplete="off">
                 <ul id="user-input-autocomplete" class="autocomplete-popup" role="listbox" aria-label="Suggested messages" hidden></ul>
                 <textarea id="user-input" class="form-control me-2" rows="1" placeholder="Write your message..." autocomplete="off" aria-label="Type your message" aria-autocomplete="list" aria-controls="user-input-autocomplete" aria-expanded="false"></textarea>
-                <button id="submit-btn" class="btn btn-success" type="button">Submit</button>
-                <button id="stop-btn" class="btn btn-danger" type="button" style="display: none;" disabled>Stop</button>
+                <button id="submit-btn" class="btn btn-success" type="button"><img src="{{ asset('media/bootstrap_icons/send.svg') }}" alt="" width="16" height="16" style="vertical-align: middle; margin-right: 4px;"><span class="btn-text">&nbsp;Submit</span></button>
+                <button id="stop-btn" class="btn btn-danger" type="button" style="display: none;" disabled><img src="{{ asset('media/bootstrap_icons/stop.svg') }}" alt="" width="16" height="16" style="vertical-align: middle; margin-right: 4px;"> Stop</button>
             </div>
         </div>
     </main>
@@ -106,8 +106,8 @@
                 <p id="confirm-message">Are you sure?</p>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" title="Cancel">Cancel</button>
-                <button type="button" id="confirm-ok-btn" class="btn btn-primary" title="Confirm">OK</button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" title="Cancel"><img src="{{ asset('media/bootstrap_icons/x-lg.svg') }}" alt="" width="16" height="16" style="vertical-align: middle; margin-right: 4px;"> Cancel</button>
+                <button type="button" id="confirm-ok-btn" class="btn btn-primary" title="Confirm"><img src="{{ asset('media/bootstrap_icons/check-lg.svg') }}" alt="" width="16" height="16" style="vertical-align: middle; margin-right: 4px;"> OK</button>
             </div>
         </div>
     </div>
@@ -123,7 +123,7 @@
                 <p id="error-message">An error occurred.</p>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-primary" data-bs-dismiss="modal">OK</button>
+                <button type="button" class="btn btn-primary" data-bs-dismiss="modal"><img src="{{ asset('media/bootstrap_icons/check-lg.svg') }}" alt="" width="16" height="16" style="vertical-align: middle; margin-right: 4px;"> OK</button>
             </div>
         </div>
     </div>

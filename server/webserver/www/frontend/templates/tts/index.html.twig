@@ -64,9 +64,9 @@
                 </div>
                 <div class="row mt-3">
                     <div class="col-12 d-flex justify-content-center flex-wrap gap-2">
-                        <button id="tts-play-btn" class="btn btn-success" type="button" title="Generate speech from your text and play it">Play</button>
-                        <button id="tts-download-btn" class="btn btn-outline-secondary" type="button" disabled title="Save the generated audio to your computer">Download</button>
-                        <button id="tts-stop-btn" class="btn btn-danger" type="button" style="display: none;" disabled title="Stop audio playback">Stop</button>
+                        <button id="tts-play-btn" class="btn btn-success" type="button" title="Generate speech from your text and play it"><img src="{{ asset('media/bootstrap_icons/play.svg') }}" alt="" width="16" height="16" style="vertical-align: middle; margin-right: 4px;"> Play</button>
+                        <button id="tts-download-btn" class="btn btn-outline-secondary" type="button" disabled title="Save the generated audio to your computer"><img src="{{ asset('media/bootstrap_icons/download.svg') }}" alt="" width="16" height="16" style="vertical-align: middle; margin-right: 4px;"> Download</button>
+                        <button id="tts-stop-btn" class="btn btn-danger" type="button" style="display: none;" disabled title="Stop audio playback"><img src="{{ asset('media/bootstrap_icons/stop.svg') }}" alt="" width="16" height="16" style="vertical-align: middle; margin-right: 4px;"> Stop</button>
                     </div>
                 </div>
                 <div class="row mt-2">
@@ -101,7 +101,7 @@
                 <p id="error-message">An error occurred.</p>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-primary" data-bs-dismiss="modal">OK</button>
+                <button type="button" class="btn btn-primary" data-bs-dismiss="modal"><img src="{{ asset('media/bootstrap_icons/check-lg.svg') }}" alt="" width="16" height="16" style="vertical-align: middle; margin-right: 4px;"> OK</button>
             </div>
         </div>
     </div>

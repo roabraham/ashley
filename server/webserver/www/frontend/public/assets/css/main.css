@@ -619,6 +619,13 @@ body.dark-mode .theme-toggle-btn {
 /** Theme toggle icon: invert SVG colors for dark background */
 body.dark-mode .theme-toggle-btn img { filter: invert(1); }
 
+/** Button icons: invert dark Bootstrap icons to white in dark mode */
+body.dark-mode .btn img { filter: invert(1); }
+body:not(.dark-mode) .btn img { filter: none; }
+
+/** Submit button: icon must always match its white text, in both light and dark mode */
+#submit-btn img { filter: brightness(0) invert(1) !important; }
+
 /** Theme toggle button hover: brighter glass effect */
 body.dark-mode .theme-toggle-btn:hover {
     background-color: rgba(255, 255, 255, 0.15);
@@ -860,10 +867,15 @@ body.dark-mode .tts-hint { color: #aaa; }
 .image-preview-close img,
 .image-preview-download img { filter: invert(1); }
 
+/** Submit button: keep icon and text on the same line on desktop/middle screens */
+#submit-btn { white-space: nowrap; }
+
 /** Mobile tweaks. */
 @media (max-width: 576px) {
     .image-preview-dialog { max-width: 96vw; width: 96vw; }
     .image-preview-img { max-width: 94vw; max-height: 66vh; }
     .image-preview-close { width: 2rem; height: 2rem; top: 0.3rem; right: 0.3rem; }
     .image-preview-download { width: 2rem; height: 2rem; top: 0.3rem; right: 2.5rem; }
+    #submit-btn .btn-text { display: none; }
+    #submit-btn img { margin-right: 0; }
 }
