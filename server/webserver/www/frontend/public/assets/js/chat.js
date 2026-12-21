@@ -1977,8 +1977,9 @@
 
         // FIX-BUG-4: res.body is null-checked before calling .getReader().
         let reader;
+        let res;
         try {
-            const res = await fetch(AppState.llmEndpoint, streamFetchOpts);
+            res = await fetch(AppState.llmEndpoint, streamFetchOpts);
             if (!res.ok) { throw new Error('HTTP ' + res.status); }
             if (!res.body || typeof res.body.getReader !== 'function') {
                 throw new Error('Response body is null; Streams API may not be supported.');
@@ -2013,6 +2014,28 @@
             // Stream read error (includes AbortError on cancellation).
             if (err && err.name !== 'AbortError') {
                 console.warn('[Stream] Connection error:', err.message);
+                // Surface server error bodies (e.g. LLM engine exceed_context_size_error)
+                // in the chat window instead of silently doing nothing.
+                if (res && (!res.ok)) {
+                    try {
+                        const errData = await res.json();
+                        let errMsg = null;
+                        if (
+                            isPlainObject(errData) &&
+                            isPlainObject(errData.error) &&
+                            typeof errData.error.message === 'string'
+                        ) {
+                            errMsg = errData.error.message.trim();
+                        } else if (typeof errData.message === 'string') {
+                            errMsg = errData.message.trim();
+                        }
+                        if (errMsg) {
+                            appendMessage('chatbot', 'ERROR: ' + escapeHtml(errMsg));
+                        }
+                    } catch (e) {
+                        // Body was not JSON or could not be read; nothing to surface.
+                    }
+                }
             }
             try {
                 if (typeof callback === 'function') { callback(null); }
