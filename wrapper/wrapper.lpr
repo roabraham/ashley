@@ -119,9 +119,13 @@ type
     { FMaxPackageSize: Maximum allowed request/response size in bytes. }
     FMaxPackageSize: Integer;
     { InternalReadLine: Reads a line from the socket stream with timeout support. }
-    function InternalReadLine(Stream: TSocketStream): AnsiString;
+    function InternalReadLine(Stream: TSocketStream; out AEOF: Boolean): AnsiString;
     { GetContentLength: Extracts the Content-Length value from HTTP headers. }
     function GetContentLength(const Headers: AnsiString): Integer;
+    { ParseHttpStatusCode: Extracts the HTTP status code from a status line (e.g. "HTTP/1.1 400 Bad Request"). }
+    function ParseHttpStatusCode(const StatusLine: AnsiString): Integer;
+    { HttpStatusText: Returns the reason phrase for a common HTTP status code. }
+    function HttpStatusText(Code: Integer): AnsiString;
     { SendHttpError: Sends an HTTP error response to the client. }
     procedure SendHttpError(Stream: TSocketStream; Code: Integer; Msg: AnsiString);
     { Execute: Main thread execution - handles the request/response cycle. }
@@ -409,6 +413,7 @@ begin
     404: Status := '404 Not Found';
     405: Status := '405 Method Not Allowed';
     408: Status := '408 Request Timeout';
+    502: Status := '502 Bad Gateway';
     503: Status := '503 Service Unavailable';
     else Status := '500 Internal Server Error';
   end;
@@ -433,7 +438,7 @@ begin
 end;
 
 { TWorkerThread.InternalReadLine: Reads a line of text from the socket stream with timeout support. }
-function TWorkerThread.InternalReadLine(Stream: TSocketStream): AnsiString;
+function TWorkerThread.InternalReadLine(Stream: TSocketStream; out AEOF: Boolean): AnsiString;
 var
   C: Char;
   Res: AnsiString;
@@ -441,6 +446,7 @@ var
   FDSet: TFDSet;
   TimeVal: TTimeVal;
 begin
+  AEOF := false;
   C := #0;
   Res := '';
   while not(Terminated) do
@@ -451,7 +457,7 @@ begin
       WriteLn('[WORKER] Global timeout reached in ReadLine.');
       Break;
     end;
-    if not(Stream.Handle = INVALID_HANDLE_VALUE) then
+    if not(Stream.Handle = THandle(-1)) then
     begin
       {$IFDEF MSWINDOWS}
       FD_ZERO(FDSet);
@@ -467,8 +473,8 @@ begin
       {$IFDEF UNIX}
       fpFD_ZERO(FDSet);
       fpFD_SET(Stream.Handle, FDSet);
-      TimeVal.tv_sec := 10;
-      TimeVal.tv_usec := 0;
+      TimeVal.tv_sec := 0;
+      TimeVal.tv_usec := 10000; // 10ms
       if fpSelect(Stream.Handle + 1, @FDSet, nil, nil, @TimeVal) = 0 then
       begin
         if Terminated then Break;
@@ -486,7 +492,11 @@ begin
       if C = #10 then Break;
       if not(C = #13) then Res := Res + C;
     end
-    else Break;
+    else
+    begin
+      AEOF := true;
+      Break;
+    end;
     if Length(Res) > FMaxPackageSize then Break;
   end;
   Result := Res;
@@ -528,6 +538,56 @@ begin
   end;
 end;
 
+{ TWorkerThread.ParseHttpStatusCode: Extracts the HTTP status code from a status line (e.g. "HTTP/1.1 400 Bad Request"). }
+function TWorkerThread.ParseHttpStatusCode(const StatusLine: AnsiString): Integer;
+var
+  P, PEnd: Integer;
+  CodeStr: AnsiString;
+begin
+  Result := 0;
+  P := Pos('HTTP/', StatusLine);
+  if P <= 0 then Exit;
+  Inc(P, 5); // skip "HTTP/"
+  while (P <= Length(StatusLine)) and (StatusLine[P] in ['0'..'9', '.']) do
+  begin
+    Inc(P);
+  end;
+  while (P <= Length(StatusLine)) and (StatusLine[P] = ' ') do
+  begin
+    Inc(P);
+  end;
+  PEnd := P;
+  while (PEnd <= Length(StatusLine)) and (StatusLine[PEnd] in ['0'..'9']) do
+  begin
+    Inc(PEnd);
+  end;
+  if PEnd > P then
+  begin
+    CodeStr := Copy(StatusLine, P, PEnd - P);
+    Result := StrToIntDef(CodeStr, 0);
+  end;
+end;
+
+{ TWorkerThread.HttpStatusText: Returns the reason phrase for a common HTTP status code. }
+function TWorkerThread.HttpStatusText(Code: Integer): AnsiString;
+begin
+  case Code of
+    200: Result := 'OK';
+    400: Result := 'Bad Request';
+    401: Result := 'Unauthorized';
+    403: Result := 'Forbidden';
+    404: Result := 'Not Found';
+    405: Result := 'Method Not Allowed';
+    408: Result := 'Request Timeout';
+    429: Result := 'Too Many Requests';
+    500: Result := 'Internal Server Error';
+    502: Result := 'Bad Gateway';
+    503: Result := 'Service Unavailable';
+    504: Result := 'Gateway Timeout';
+    else Result := 'Error';
+  end;
+end;
+
 { TWorkerThread.Execute: Main thread method that handles the complete request/response cycle by proxying to LLM server. }
 procedure TWorkerThread.Execute;
 var
@@ -535,21 +595,26 @@ var
   LlamaStream: TInetSocket;
   Buffer: array[0..8191] of Byte;
   RequestHeader, ReceivedEndpoint, RequestBody, Line, FullContent: AnsiString;
-  BytesRead, ContentLength, i, TotalTimeoutWithThreshold: Integer;
-  DataNode, ContentNode, streamNode, FinishReasonNode: TJSONData;
+  BytesRead, ContentLength, i, TotalTimeoutWithThreshold, LlamaStatusCode: Integer;
+  DataNode, ContentNode, ErrorNode, streamNode, FinishReasonNode: TJSONData;
   LastObject, TempObj: TJSONObject;
   ChunkStartTime: TDateTime;
   ElapsedSeconds, CurrentChunkTimeout: Double;
-  TimeoutWarning, TimeoutReached, isStreaming, ResponseHeadersDone: Boolean;
-  CleanReceived, FinalEndpoint, HTTPerror: AnsiString;
+  TimeoutWarning, TimeoutReached, isStreaming, ResponseHeadersDone, SentErrorResponse, SocketEOF: Boolean;
+  CleanReceived, FinalEndpoint, HTTPerror, LlamaErrorBody: AnsiString;
   FinalTargetPort, EndPointCount: Integer;
   ServiceType: TServiceType;
+  HeaderLines: TStringList;
 begin
   FLlamaSocket := -1;
   TimeoutWarning := false;
   TimeoutReached := false;
   isStreaming := false;
   ResponseHeadersDone := false;
+  LlamaStatusCode := 200;
+  LlamaErrorBody := '';
+  SentErrorResponse := false;
+  SocketEOF := false;
   if FClientHandle = -1 then Exit; //If handle is dead, exit
   FillChar(Buffer, SizeOf(Buffer), 0);
   RequestBody := '';
@@ -614,6 +679,11 @@ begin
         SendHttpError(ClientConn, 400, 'Content-Length cannot exceed ' + IntToStr(FMaxPackageSize) + ' bytes!');
         fpshutdown(FClientHandle, 2);
         Exit;
+      end;
+      if Pos('expect: 100-continue', LowerCase(RequestHeader)) > 0 then
+      begin
+        Line := 'HTTP/1.1 100 Continue' + #13#10#13#10;
+        ClientConn.Write(Line[1], Length(Line));
       end;
       SetLength(RequestBody, ContentLength);
       i := 1;
@@ -771,6 +841,28 @@ begin
           end;
           Insert('/' + FinalEndpoint, RequestHeader, i);
         end;
+        // Drop hop-by-hop headers: no 100 Continue from the engine, no keep-alive wait
+        HeaderLines := nil;
+        HeaderLines := TStringList.Create;
+        try
+          HeaderLines.Text := RequestHeader;
+          RequestHeader := '';
+          if HeaderLines.Count >= 1 then
+          begin
+            for i := 0 to HeaderLines.Count - 1 do
+            begin
+              Line := trim(LowerCase(HeaderLines[i]));
+              if not(length(Line) >= 1) then continue;
+              if StartsStr('expect:', Line) then continue;
+              if StartsStr('connection:', Line) then continue;
+              if StartsStr('keep-alive:', Line) then continue;
+              RequestHeader := RequestHeader + HeaderLines[i] + #13#10;
+            end;
+          end;
+          RequestHeader := RequestHeader + 'Connection: close' + #13#10#13#10;
+        finally
+          if Assigned(HeaderLines) then FreeAndNil(HeaderLines);
+        end;
         LlamaStream.Write(RequestHeader[1], Length(RequestHeader));
         LlamaStream.Write(RequestBody[1], Length(RequestBody));
         FullContent := '';
@@ -825,18 +917,24 @@ begin
           end;
           // Handle conversational streaming responses
           try
-            Line := trim(InternalReadLine(LlamaStream));
+            Line := trim(InternalReadLine(LlamaStream, SocketEOF));
           except
             Line := '';
+            SocketEOF := true;
           end;
           if Line = '' then
           begin
-            // Handle response headers
+            // Handle response headers (empty line separates headers from body)
             if not(ResponseHeadersDone) then
             begin
               ResponseHeadersDone := true;
+              if SocketEOF then Break;
               Continue;
             end;
+            // Handle chunk errors
+            if (LlamaStatusCode >= 400) and (Length(LlamaErrorBody) > 0) then Break;
+            // Handle server close
+            if SocketEOF then Break;
             // Chunk timeout for LLM service
             ElapsedSeconds := (Now - ChunkStartTime) * 86400;
             if ElapsedSeconds > 0.1 then
@@ -856,9 +954,28 @@ begin
             Sleep(10);
             Continue;
           end;
+          // Detect HTTP status line from llama.cpp (e.g. "HTTP/1.1 400 Bad Request")
+          if not(ResponseHeadersDone) and StartsStr('HTTP/', Line) then
+          begin
+            LlamaStatusCode := ParseHttpStatusCode(Line);
+            Continue;
+          end;
+          // Skip remaining header lines
+          if not(ResponseHeadersDone) then Continue;
           // Do not process markers
-          if TryStrToInt('$' + Line, i) then continue;
-          // Ignore invalid responses
+          if TryStrToInt('$' + Line, i) then
+          begin
+            if (LlamaStatusCode >= 400) and (i = 0) and (Length(LlamaErrorBody) > 0) then Break;
+            continue;
+          end;
+          // If llama.cpp returned an error, capture the error body instead of treating as SSE
+          if (LlamaStatusCode >= 400) then
+          begin
+            if length(LlamaErrorBody) >= 1 then LlamaErrorBody := LlamaErrorBody + #13#10;
+            LlamaErrorBody := LlamaErrorBody + Line;
+            Continue;
+          end;
+          // Ignore invalid responses (non-error, non-SSE)
           if not(StartsStr('data: ', lowercase(Line))) then continue;
           // Handle Conversational Streaming Logic
           if lowercase(Line) = 'data: [done]' then break;
@@ -870,13 +987,32 @@ begin
               if DataNode is TJSONObject then
               begin
                 TempObj := TJSONObject(DataNode);
+                ErrorNode := TempObj.Find('error');
+                if Assigned(ErrorNode) then
+                begin
+                  LlamaStatusCode := 500;
+                  ContentNode := TempObj.FindPath('error.code');
+                  if Assigned(ContentNode) then
+                  begin
+                    if ContentNode.JSONType = jtNumber then
+                    begin
+                      if ContentNode.AsInteger >= 400 then LlamaStatusCode := ContentNode.AsInteger;
+                    end;
+                  end;
+                  LlamaErrorBody := Line;
+                  Break;
+                end;
                 ContentNode := TempObj.FindPath('choices[0].delta.content');
                 if Assigned(ContentNode) then
                 begin
                   if not(ContentNode.JSONType = jtNull) then FullContent := FullContent + ContentNode.AsString;
                 end;
-                if Assigned(LastObject) then LastObject.Free;
-                LastObject := TJSONObject(TempObj.Clone);
+                // Only keep chunks that can be turned into the final reply
+                if Assigned(TempObj.FindPath('choices[0]')) then
+                begin
+                  if Assigned(LastObject) then LastObject.Free;
+                  LastObject := TJSONObject(TempObj.Clone);
+                end;
                 FinishReasonNode := TempObj.FindPath('choices[0].finish_reason');
                 if Assigned(FinishReasonNode) then
                 begin
@@ -890,47 +1026,80 @@ begin
             // Ignore malformed chunks
           end;
         end;
-        // 4. Final Response Construction
-        WriteLn('[WORKER] Response received from ', FinalTargetPort);
-        if TimeoutReached and not(length(FullContent) >= 1) then FullContent := '{"error": "server stalled"}';
-        if not(length(FullContent) >= 1) then
-          Line := '{"error": "Empty response from engine"}'
-        else if (ServiceType = EMBEDDING) or (ServiceType = TTS) or not(isStreaming) then
+        // 4. Parse HTTP status code from non-streaming response if not already detected
+        if not((ServiceType = CONVERSATIONAL) and isStreaming) and (Pos('HTTP/', FullContent) = 1) then
         begin
-          // Find the end of HTTP headers in the response
-          i := Pos(#13#10#13#10, FullContent);
-          if i > 0 then
+          i := Pos(#13#10, FullContent);
+          if i > 0 then LlamaStatusCode := ParseHttpStatusCode(Copy(FullContent, 1, i - 1));
+        end;
+        // 5. Handle llama.cpp error responses (forward real error with proper status code)
+        if LlamaStatusCode >= 400 then
+        begin
+          WriteLn('[WORKER] Llama server returned error ', LlamaStatusCode);
+          if length(LlamaErrorBody) < 1 then
           begin
-            // Headers present, use as-is
-            Line := FullContent;
+            // Extract body from non-streaming response (after headers)
+            i := Pos(#13#10#13#10, FullContent);
+            if i > 0 then LlamaErrorBody := Copy(FullContent, i + 4, Length(FullContent));
+          end;
+          if length(LlamaErrorBody) < 1 then LlamaErrorBody := '{"error": {"code": ' + IntToStr(LlamaStatusCode) + ', "message": "LLM server error", "type": "llm_server_error"}}';
+          Line := 'HTTP/1.1 ' + IntToStr(LlamaStatusCode) + ' ' + HttpStatusText(LlamaStatusCode) + #13#10;
+          if LlamaErrorBody[1] in ['{', '['] then
+            Line := Line + 'Content-Type: application/json' + #13#10
+          else
+            Line := Line + 'Content-Type: text/plain; charset=utf-8' + #13#10;
+          Line := Line +
+            'Content-Length: ' + IntToStr(Length(LlamaErrorBody)) + #13#10 +
+            'Connection: close' + #13#10#13#10 +
+            LlamaErrorBody;
+          if Length(Line) > 0 then ClientConn.Write(Line[1], Length(Line));
+          SentErrorResponse := True;
+        end;
+        // 6. Final Response Construction
+        if not(SentErrorResponse) then
+        begin
+          WriteLn('[WORKER] Response received from ', FinalTargetPort);
+          if TimeoutReached and not(length(FullContent) >= 1) then FullContent := '{"error": "server stalled"}';
+          Line := '';
+          if not(length(FullContent) >= 1) then
+            SendHttpError(ClientConn, 502, 'Empty response from engine')
+          else if (ServiceType = EMBEDDING) or (ServiceType = TTS) or not(isStreaming) then
+          begin
+            // Find the end of HTTP headers in the response
+            i := Pos(#13#10#13#10, FullContent);
+            if i > 0 then
+            begin
+              // Headers present, use as-is
+              Line := FullContent;
+            end
+            else
+            begin
+              if ServiceType = TTS then
+                Line := 'HTTP/1.1 200 OK' + #13#10 + 'Content-Type: audio/wav' + #13#10
+              else
+                Line := 'HTTP/1.1 200 OK' + #13#10 + 'Content-Type: application/json' + #13#10;
+              Line := (Line + 'Content-Length: ' + IntToStr(Length(FullContent)) + #13#10 + 'Connection: close' + #13#10#13#10 + FullContent);
+            end;
           end
           else
           begin
-            if ServiceType = TTS then
-              Line := 'HTTP/1.1 200 OK' + #13#10 + 'Content-Type: audio/wav' + #13#10
-            else
-              Line := 'HTTP/1.1 200 OK' + #13#10 + 'Content-Type: application/json' + #13#10;
-            Line := (Line + 'Content-Length: ' + IntToStr(Length(FullContent)) + #13#10 + 'Connection: close' + #13#10#13#10 + FullContent);
+            // Add warning message to output
+            if TimeoutWarning then FullContent := FullContent + ' - ' + LLM_TIMEOUT_WARNING;
+            // Wrap conversational content back into JSON
+            if not(Assigned(LastObject)) then
+              LastObject := TJSONObject.Create(['choices', TJSONArray.Create([TJSONObject.Create(['index', 0])])]);
+            if Assigned(LastObject.FindPath('choices[0].delta')) then
+              TJSONObject(LastObject.FindPath('choices[0]')).Delete('delta');
+            TJSONObject(LastObject.FindPath('choices[0]')).Add('message', TJSONObject.Create(['role', 'assistant', 'content', FullContent]));
+            FullContent := LastObject.AsJSON;
+            Line := 'HTTP/1.1 200 OK' + #13#10 +
+              'Content-Type: application/json' + #13#10 +
+              'Content-Length: ' + IntToStr(Length(FullContent)) + #13#10 +
+              'Connection: close' + #13#10#13#10 +
+              FullContent;
           end;
-        end
-        else
-        begin
-          // Add warning message to output
-          if TimeoutWarning then FullContent := FullContent + ' - ' + LLM_TIMEOUT_WARNING;
-          // Wrap conversational content back into JSON
-          if not(Assigned(LastObject)) then
-            LastObject := TJSONObject.Create(['choices', TJSONArray.Create([TJSONObject.Create(['index', 0])])]);
-          if Assigned(LastObject.FindPath('choices[0].delta')) then
-            TJSONObject(LastObject.FindPath('choices[0]')).Delete('delta');
-          TJSONObject(LastObject.FindPath('choices[0]')).Add('message', TJSONObject.Create(['role', 'assistant', 'content', FullContent]));
-          FullContent := LastObject.AsJSON;
-          Line := 'HTTP/1.1 200 OK' + #13#10 +
-            'Content-Type: application/json' + #13#10 +
-            'Content-Length: ' + IntToStr(Length(FullContent)) + #13#10 +
-            'Connection: close' + #13#10#13#10 +
-            FullContent;
+          if Length(Line) > 0 then ClientConn.Write(Line[1], Length(Line));
         end;
-        ClientConn.Write(Line[1], Length(Line));
       finally
         if Assigned(LastObject) then FreeAndNil(LastObject);
         FLlamaSocket := -1;
@@ -1127,7 +1296,11 @@ begin
     begin
       Listener.Terminate;
       // Forcing the server socket closed wakes up the fpAccept in the listener thread
-      if not(FServerSocket.Socket = -1) then CloseSocket(FServerSocket.Socket);
+      if not(FServerSocket.Socket = -1) then
+      begin
+        fpshutdown(FServerSocket.Socket, 2); // Linux: close() alone does not wake accept()
+        CloseSocket(FServerSocket.Socket);
+      end;
       Listener.WaitFor;
       FreeAndNil(Listener);
     end;
@@ -1192,7 +1365,11 @@ begin
   FProxyThread.Terminate;
   if Assigned(FProxyThread.FServerSocket) then
   begin
-    if not(FProxyThread.FServerSocket.Socket = -1) then CloseSocket(FProxyThread.FServerSocket.Socket);
+    if not(FProxyThread.FServerSocket.Socket = -1) then
+    begin
+      fpshutdown(FProxyThread.FServerSocket.Socket, 2); // Linux: close() alone does not wake accept()
+      CloseSocket(FProxyThread.FServerSocket.Socket);
+    end;
   end;
   FProxyThread.WaitFor;
   FreeAndNil(FProxyThread);
@@ -1237,7 +1414,7 @@ begin
   begin
     // Optional: Write current PID to the file for debugging
     // This isn't required for the lock to work, but it's good practice.
-    fpTruncate(FLockFileHandle, 0);
+    fpFtruncate(FLockFileHandle, 0);
     FpWrite(FLockFileHandle, IntToStr(fpGetPid)[1], Length(IntToStr(fpGetPid)));
     Exit;
   end;
@@ -2982,11 +3159,14 @@ begin
 end;
 
 {$IFDEF UNIX}
+{ SignalTarget: Alias for application container. }
+var SignalTarget: TCustomApplication = nil;
+
 { DoSigInt: Signal handler for SIGINT/SIGTERM signals on Unix platforms. }
 procedure DoSigInt(Sig: LongInt); cdecl;
 begin
   // This tells TCustomApplication to stop
-  if Assigned(Application) then Application.Terminate;
+  if Assigned(SignalTarget) then SignalTarget.Terminate;
 end;
 {$ENDIF}
 
@@ -3007,6 +3187,7 @@ begin
   end;
   {$IFDEF UNIX}
   // Hook CTRL+C (SIGINT) and SIGTERM
+  SignalTarget := Self;
   fpSignal(SIGINT, @DoSigInt);
   fpSignal(SIGTERM, @DoSigInt);
   {$ENDIF}

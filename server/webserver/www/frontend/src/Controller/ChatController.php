@@ -763,7 +763,8 @@ class ChatController extends AbstractController
             ]);
             $session->start();
             $this->clearBlock($session);
-            if ($response->getStatusCode() === 200) {
+            $statusCode = $response->getStatusCode();
+            if ($statusCode === 200) {
                 $result = $response->toArray();
                 $replyRaw = $result['choices'][0]['message']['content'] ?? $result['content'] ?? '';
                 $reply = is_string($replyRaw) ? trim($replyRaw) : '';
@@ -778,7 +779,35 @@ class ChatController extends AbstractController
             $session->start();
             $this->clearBlock($session);
             $session->save();
-            return $this->json(['reply' => 'No response received from LLM within time limit.'], Response::HTTP_INTERNAL_SERVER_ERROR);
+            try {
+                $body = trim((string) $response->getContent(false));
+                if ($body === '') { return $this->json(['reply' => 'No response received from LLM within time limit.'], Response::HTTP_INTERNAL_SERVER_ERROR); }
+                $decoded = json_decode($body, true);
+                if (!is_array($decoded)) { return $this->json(['reply' => 'ERROR: invalid response!'], Response::HTTP_INTERNAL_SERVER_ERROR); }
+                $httpStatus = $statusCode ?: Response::HTTP_INTERNAL_SERVER_ERROR;
+                if (isset($decoded['error'])) {
+                    if (is_array($decoded['error'])) {
+                        $msg = trim((string) ($decoded['error']['message'] ?? ''));
+                        if ($msg === '') { $msg = 'Internal server error!'; }
+                        return $this->json(['reply' => $msg], $httpStatus);
+                    }
+                    if (is_string($decoded['error'])) {
+                        $msg = trim($decoded['error']);
+                        if ($msg === '') { $msg = 'Internal server error!'; }
+                        return $this->json(['reply' => $msg], $httpStatus);
+                    }
+                }
+                if (isset($decoded['message'])) {
+                    if (is_string($decoded['message'])) {
+                        $msg = trim($decoded['message']);
+                        if ($msg === '') { $msg = 'Internal server error!'; }
+                        return $this->json(['reply' => $msg], $httpStatus);
+                    }
+                }
+            } catch (\Throwable $e) {
+                return $this->json(['reply' => 'Internal server error!'], Response::HTTP_INTERNAL_SERVER_ERROR);
+            }
+            return $this->json(['reply' => 'No response received from LLM within time limit.'], $statusCode ?: Response::HTTP_INTERNAL_SERVER_ERROR);
         } catch (\Throwable $e) {
             // Hard error path
             // session_abort() discarded the in-memory session and the block

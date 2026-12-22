@@ -136,7 +136,7 @@ constructor Create(AServer: TInetServer);
 Reads a line from the socket stream with timeout support.
 
 ```pascal
-function InternalReadLine(Stream: TSocketStream): AnsiString;
+function InternalReadLine(Stream: TSocketStream; out AEOF: Boolean): AnsiString;
 ```
 
 ### `TWorkerThread.GetContentLength`
@@ -145,6 +145,22 @@ Extracts the Content-Length value from HTTP headers.
 
 ```pascal
 function GetContentLength(const Headers: AnsiString): Integer;
+```
+
+### `TWorkerThread.ParseHttpStatusCode`
+
+Extracts the HTTP status code from a status line (e.g. "HTTP/1.1 400 Bad Request").
+
+```pascal
+function ParseHttpStatusCode(const StatusLine: AnsiString): Integer;
+```
+
+### `TWorkerThread.HttpStatusText`
+
+Returns the reason phrase for a common HTTP status code.
+
+```pascal
+function HttpStatusText(Code: Integer): AnsiString;
 ```
 
 ### `TWorkerThread.SendHttpError`

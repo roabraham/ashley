@@ -2054,13 +2054,17 @@
      * POST a user message to the proxy API and invoke callback with the parsed response.
      * On any error, callback receives { error: '<description>' }.
      *
-     * @param {string}   message
+     * @param {string}   message - Message to send
      * @param {function} callback - Receives a plain object response or { error: string }.
      */
     function sendToApi(message, callback) {
         const messageFixed = (typeof message === 'string') ? message.trim() : '';
         if (messageFixed === '') {
-            if (typeof callback === 'function') { callback({ error: 'Invalid message' }); }
+            if (typeof callback === 'function') {
+                try {
+                    callback({ error: 'Invalid message' });
+                } catch (e) { /* ignore */ }
+            }
             return;
         }
         fetch(getApiUrl(), {
@@ -2069,23 +2073,43 @@
             body: JSON.stringify({ message: messageFixed })
         })
         .then((res) => {
-            if (!res.ok) { throw new Error('HTTP ' + res.status); }
-            return res.json();
+            return res.json().then(
+                (data) => ({ ok: res.ok, status: res.status, data }),
+                () => ({ ok: res.ok, status: res.status, data: null })
+            );
         })
-        .then((data) => {
+        .then(({ ok, status, data }) => {
             const safeData = isPlainObject(data) ? data : {};
-            if (AppState.responseMode === 1 && !safeData.error) {
+            if (AppState.responseMode === 1 && ok && (!safeData.error)) {
                 AppState.hasSessionConversation = true;
                 updateExportButtonVisibility();
+            }
+            const hasMeaningfulBody =
+                typeof safeData.reply === 'string' ||
+                typeof safeData.error === 'string' ||
+                typeof safeData.response_action === 'string';
+            if ((!ok) && (!hasMeaningfulBody)) {
+                if (typeof callback === 'function') {
+                    try {
+                        callback({
+                            error: 'Connection error',
+                            message: 'HTTP ' + status
+                        });
+                    } catch (e) { /* ignore */ }
+                }
+                return;
             }
             if (typeof callback === 'function') {
                 try { callback(safeData); } catch (e) { /* ignore */ }
             }
         })
         .catch((err) => {
-            console.warn('[API] Error:', err.message);
+            const msg = (err && err.message) ? err.message : String(err || 'Network error');
+            console.warn('[API] Error:', msg);
             if (typeof callback === 'function') {
-                try { callback({ error: 'Connection error', message: err.message }); } catch (e) { /* ignore */ }
+                try {
+                    callback({ error: 'Connection error', message: msg });
+                } catch (e) { /* ignore */ }
             }
         });
     }
