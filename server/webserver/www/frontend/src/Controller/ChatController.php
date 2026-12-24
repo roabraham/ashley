@@ -39,7 +39,8 @@ use Symfony\Component\HttpClient\HttpClient;
  * | clear_session             | 1             | Clear server-side history    |
  * | get_conversation_history  | 1             | Fetch server-side history    |
  * | export_conversation       | 1             | Download history as JSON     |
- * | import_conversation       | 1             | Upload history from JSON     */
+ * | import_conversation       | 1             | Upload history from JSON     |
+ */
 class ChatController extends AbstractController
 {
     /** Characters-per-token ratio used for the token estimate (UTF-8). */
